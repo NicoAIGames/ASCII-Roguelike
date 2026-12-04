@@ -37,12 +37,15 @@ export const EN_MESSAGES = Object.freeze({
     "ui.spells": "Spells",
     "ui.on": "On",
     "ui.off": "Off",
+    "ui.fullscreen": "Fullscreen",
 
     "log.loadingTerrain": "Loading terrain definitions.",
     "log.dungeonGenerated": "Dungeon generated. Explore! Use > and < on stairs.",
     "log.initFailed": "Game initialization failed: {error}",
     "log.settingsNotImplemented": "Settings are not implemented yet.",
     "log.featureNotImplemented": "{feature} is not implemented yet.",
+    "log.fullscreenUnsupported":
+        "Fullscreen is not supported in this browser. Try Add to Home Screen.",
     "log.kickNotImplemented": "Kicking doors is not implemented yet.",
     "log.doorCancelled": "Door interaction cancelled.",
     "log.doorOpened": "You open the door.",

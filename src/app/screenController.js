@@ -3,6 +3,7 @@ import { ActionLogPanel } from "../ui/actionLogPanel.js";
 import { DoorDirectionSelector } from "../ui/doorDirectionSelector.js";
 import { MobileControls } from "../ui/mobileControls.js";
 import { MobileMenuPanel } from "../ui/mobileMenuPanel.js";
+import { FullscreenController } from "./fullscreenController.js";
 import { computeViewportProfile } from "./viewportProfile.js";
 
 /** Identifiers for top-level UI screens managed by `ScreenController`. */
@@ -58,6 +59,7 @@ export class ScreenController {
 
         this.mobileControls = null;
         this.mobileMenuPanel = null;
+        this.fullscreenController = new FullscreenController();
 
         this.bindEvents();
         this.applyViewportProfile(this.viewportProfile);
@@ -120,6 +122,7 @@ export class ScreenController {
             contentElement: this.elements.mobileMenuContentElement,
             translator: this.translator,
             getDevState: () => ({ ...session.devState }),
+            isFullscreenActive: () => this.fullscreenController.isActive(),
             onToggleRevealMap: () => {
                 session.toggleRevealAll();
                 onRender();
@@ -131,6 +134,15 @@ export class ScreenController {
                 session.teleportToNearestStairs();
                 this.returnToGameplay();
                 onRender();
+            },
+            onToggleFullscreen: async () => {
+                const result = await this.fullscreenController.toggle();
+                if (!result.supported) {
+                    this.logMessage(
+                        this.translator.t("log.fullscreenUnsupported"),
+                        { category: "system" },
+                    );
+                }
             },
             onOpenActionLog: () => {
                 this.returnScreen = GAME_SCREENS.MOBILE_MENU;
@@ -212,6 +224,14 @@ export class ScreenController {
 
         window.addEventListener("resize", handleViewportChange);
         window.addEventListener("orientationchange", handleViewportChange);
+
+        // Keep Fullscreen badge and canvas dimensions synced if exited via gesture/Esc.
+        this.fullscreenController.onChange(() => {
+            if (this.mobileMenuPanel?.isOpen) {
+                this.mobileMenuPanel.render();
+            }
+            handleViewportChange();
+        });
 
         if (typeof window.matchMedia === "function") {
             const orientationMedia = window.matchMedia(

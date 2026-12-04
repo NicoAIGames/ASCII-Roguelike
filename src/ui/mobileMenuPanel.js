@@ -9,9 +9,11 @@ export class MobileMenuPanel {
         contentElement,
         translator = null,
         getDevState = () => ({ revealAll: false, invulnerable: false }),
+        isFullscreenActive = () => false,
         onToggleRevealMap,
         onToggleInvulnerable,
         onTeleportNearestStairs,
+        onToggleFullscreen,
         onOpenActionLog,
         onOpenSettings,
         onSelectPlaceholder,
@@ -26,10 +28,12 @@ export class MobileMenuPanel {
         this.contentElement = contentElement;
         this.translator = translator;
         this.getDevState = getDevState;
+        this.isFullscreenActive = isFullscreenActive;
 
         this.onToggleRevealMap = onToggleRevealMap;
         this.onToggleInvulnerable = onToggleInvulnerable;
         this.onTeleportNearestStairs = onTeleportNearestStairs;
+        this.onToggleFullscreen = onToggleFullscreen;
         this.onOpenActionLog = onOpenActionLog;
         this.onOpenSettings = onOpenSettings;
         this.onSelectPlaceholder = onSelectPlaceholder;
@@ -125,9 +129,17 @@ export class MobileMenuPanel {
             ]),
         );
 
-        // 2. Active tools (Action Log & Settings).
+        // 2. Active tools (Fullscreen, Action Log, Settings).
         this.contentElement.appendChild(
             this.createSection(this.t("ui.menu", "Menu"), [
+                {
+                    label: this.t("ui.fullscreen", "Fullscreen"),
+                    badge: this.isFullscreenActive() ? onLabel : offLabel,
+                    onClick: async () => {
+                        await this.onToggleFullscreen?.();
+                        this.render();
+                    },
+                },
                 {
                     label: this.t("ui.actionLog", "Action Log"),
                     onClick: () => this.onOpenActionLog?.(),
