@@ -597,6 +597,55 @@ export class GameSession {
         return true;
     }
 
+    /** Moves the player onto a resolved stair coordinate and clears transient door UI. */
+    teleportToStairTarget(direction, stairs) {
+        this.activeContext.spatialIndex.moveEntity(
+            this.player.id,
+            stairs.x,
+            stairs.y,
+            stairs.z ?? 0,
+        );
+
+        this.onFloorChanged?.();
+
+        this.log(
+            "dev.teleportedStairs",
+            {
+                direction: this.t(
+                    direction === "up"
+                        ? "dev.directionUp"
+                        : "dev.directionDown",
+                ),
+            },
+            { category: "development" },
+        );
+
+        return true;
+    }
+
+    /** Dev helper: moves the player directly onto the ascending or descending stairs. */
+    teleportToStairs(direction) {
+        if (direction !== "up" && direction !== "down") return false;
+
+        const stairs = this.activeLevel.stairs[direction];
+        if (!stairs) {
+            this.log(
+                "dev.noDirectionStairs",
+                {
+                    direction: this.t(
+                        direction === "up"
+                            ? "dev.directionUp"
+                            : "dev.directionDown",
+                    ),
+                },
+                { category: "development" },
+            );
+            return false;
+        }
+
+        return this.teleportToStairTarget(direction, stairs);
+    }
+
     /** Dev helper: moves the player directly onto the nearest staircase on the active floor. */
     teleportToNearestStairs() {
         const playerPosition = this.player.getComponent(PositionComponent);
@@ -622,28 +671,7 @@ export class GameSession {
         candidates.sort((a, b) => a.distance - b.distance);
         const nearest = candidates[0];
 
-        this.activeContext.spatialIndex.moveEntity(
-            this.player.id,
-            nearest.stairs.x,
-            nearest.stairs.y,
-            nearest.stairs.z ?? 0,
-        );
-
-        this.onFloorChanged?.();
-
-        this.log(
-            "dev.teleportedStairs",
-            {
-                direction: this.t(
-                    nearest.direction === "up"
-                        ? "dev.directionUp"
-                        : "dev.directionDown",
-                ),
-            },
-            { category: "development" },
-        );
-
-        return true;
+        return this.teleportToStairTarget(nearest.direction, nearest.stairs);
     }
 
     /** Dev helper: toggles player damage immunity and returns the new state. */

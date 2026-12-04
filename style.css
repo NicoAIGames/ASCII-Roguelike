@@ -226,6 +226,10 @@ body {
     gap: 8px;
 }
 
+#action-log-entries > :first-child {
+    margin-top: auto;
+}
+
 .action-log-full-entry {
     display: grid;
     grid-template-columns: 90px 1fr;
@@ -616,7 +620,7 @@ body {
 #game-ui.platform-mobile.orientation-landscape #recent-action-log {
     left: auto;
     right: calc(14px + env(safe-area-inset-right, 0px));
-    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(140px + env(safe-area-inset-bottom, 0px));
     max-width: min(44vw, 380px);
     text-align: right;
     font-size: 13px;
@@ -729,11 +733,11 @@ body {
     opacity: 0.35;
 }
 
-/* Mobile single bottom-right Menu button. */
+/* Mobile single bottom-right Menu button (raised clear of Netlify corner badge). */
 #mobile-menu-button {
     position: absolute;
     right: calc(14px + env(safe-area-inset-right, 0px));
-    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
 
     min-width: 84px;
     min-height: 46px;

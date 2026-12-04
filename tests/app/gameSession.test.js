@@ -118,3 +118,20 @@ test("GameSession.getAvailableContextActions detects adjacent doors and stairs",
         actions.closeDoorDirections.some((d) => d.dx === 0 && d.dy === -1),
     );
 });
+
+test("GameSession.teleportToStairs handles ascending and descending stairs separately", () => {
+    const { session, logs } = createTestSession();
+    const pos = session.player.getComponent(PositionComponent);
+
+    // Floor 1 has no ascending stairs.
+    assert.equal(session.teleportToStairs("up"), false);
+    assert.equal(
+        logs[logs.length - 1],
+        "There are no ascending stairs on this floor.",
+    );
+
+    // Descending stairs exist and move the player onto them.
+    assert.equal(session.teleportToStairs("down"), true);
+    assert.equal(pos.x, session.activeLevel.stairs.down.x);
+    assert.equal(pos.y, session.activeLevel.stairs.down.y);
+});

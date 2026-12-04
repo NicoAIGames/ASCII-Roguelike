@@ -12,7 +12,8 @@ export class MobileMenuPanel {
         isFullscreenActive = () => false,
         onToggleRevealMap,
         onToggleInvulnerable,
-        onTeleportNearestStairs,
+        onTeleportUpStairs,
+        onTeleportDownStairs,
         onToggleFullscreen,
         onOpenActionLog,
         onOpenSettings,
@@ -32,7 +33,8 @@ export class MobileMenuPanel {
 
         this.onToggleRevealMap = onToggleRevealMap;
         this.onToggleInvulnerable = onToggleInvulnerable;
-        this.onTeleportNearestStairs = onTeleportNearestStairs;
+        this.onTeleportUpStairs = onTeleportUpStairs;
+        this.onTeleportDownStairs = onTeleportDownStairs;
         this.onToggleFullscreen = onToggleFullscreen;
         this.onOpenActionLog = onOpenActionLog;
         this.onOpenSettings = onOpenSettings;
@@ -121,9 +123,18 @@ export class MobileMenuPanel {
                     },
                 },
                 {
-                    label: this.t("ui.teleportStairs", "Teleport to Stairs"),
+                    label: this.t("ui.teleportUpStairs", "Teleport: Up Stairs"),
                     onClick: () => {
-                        this.onTeleportNearestStairs?.();
+                        this.onTeleportUpStairs?.();
+                    },
+                },
+                {
+                    label: this.t(
+                        "ui.teleportDownStairs",
+                        "Teleport: Down Stairs",
+                    ),
+                    onClick: () => {
+                        this.onTeleportDownStairs?.();
                     },
                 },
             ]),

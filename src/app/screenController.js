@@ -130,8 +130,13 @@ export class ScreenController {
             onToggleInvulnerable: () => {
                 session.toggleInvulnerable();
             },
-            onTeleportNearestStairs: () => {
-                session.teleportToNearestStairs();
+            onTeleportUpStairs: () => {
+                session.teleportToStairs("up");
+                this.returnToGameplay();
+                onRender();
+            },
+            onTeleportDownStairs: () => {
+                session.teleportToStairs("down");
                 this.returnToGameplay();
                 onRender();
             },

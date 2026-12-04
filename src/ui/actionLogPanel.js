@@ -22,12 +22,21 @@ export class ActionLogPanel {
         return this.translator ? this.translator.t(key, params) : fallback;
     }
 
-    /** Renders all entries and reveals the full-screen log panel. */
+    /** Renders all entries, reveals the full-screen log panel, and scrolls to bottom. */
     open() {
         this.render();
         this.panel.hidden = false;
         this.panel.setAttribute("aria-hidden", "false");
         this.isOpen = true;
+        this.scrollToBottom();
+        if (typeof requestAnimationFrame === "function") {
+            requestAnimationFrame(() => this.scrollToBottom());
+        }
+    }
+
+    /** Scrolls the log list to show the most recent messages at the bottom. */
+    scrollToBottom() {
+        this.entriesElement.scrollTop = this.entriesElement.scrollHeight;
     }
 
     /** Hides the full-screen log panel and updates accessibility attributes. */
