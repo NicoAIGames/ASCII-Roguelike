@@ -10,6 +10,7 @@ import { Translator } from "./src/i18n/translator.js";
 import { loadTerrainRegistry, loadEnemyArchetypes } from "./src/app/dataLoader.js";
 import { GameSession } from "./src/app/gameSession.js";
 import { ScreenController } from "./src/app/screenController.js";
+import { TickWaveController } from "./src/app/tickWaveController.js";
 import { attachGameInput } from "./src/app/inputController.js";
 
 /** Collects all required DOM elements used by the game canvas and UI layers. */
@@ -88,11 +89,6 @@ async function initializeGame() {
         },
     });
 
-    screenController.onOpenDoorOption = (dx, dy) => {
-        session.executeDoorAction("open_door", dx, dy);
-        render();
-    };
-
     function render() {
         const snapshot = session.getRenderSnapshot();
 
@@ -129,22 +125,53 @@ async function initializeGame() {
         }
     }
 
-    screenController.connectSession({ session, onRender: render });
+    const waveController = new TickWaveController({
+        session,
+        settings,
+        onRender: render,
+    });
+
+    screenController.onOpenDoorOption = (dx, dy) => {
+        if (waveController.isBusy()) return;
+        waveController.runAction(() =>
+            session.prepareDoorAction("open_door", dx, dy),
+        );
+    };
+
+    screenController.connectSession({
+        session,
+        waveController,
+        onRender: render,
+    });
     renderer.onResize = render;
 
     attachGameInput({
         keybindings: settings.keybindings,
         screenController,
         gameSession: session,
+        waveController,
         translator,
         onRender: render,
     });
 
+    window.addEventListener("error", (event) => {
+        const message =
+            event.error?.message ?? event.message ?? "Unknown runtime error";
+        session.logError(message);
+    });
+
+    window.addEventListener("unhandledrejection", (event) => {
+        const reason = event.reason;
+        const message =
+            reason instanceof Error
+                ? reason.message
+                : String(reason ?? "Unhandled promise rejection");
+        session.logError(message);
+    });
+
     render();
 
-    screenController.logMessage(translator.t("log.dungeonGenerated"), {
-        category: "system",
-    });
+    session.log("log.dungeonGenerated", {}, { category: "system" });
 }
 
 initializeGame().catch((error) => {

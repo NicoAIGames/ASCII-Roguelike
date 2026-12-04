@@ -6,6 +6,7 @@ export function attachGameInput({
     keybindings,
     screenController,
     gameSession,
+    waveController = null,
     translator,
     onRender,
 }) {
@@ -55,6 +56,7 @@ export function attachGameInput({
 
         if (devAction === "teleport_nearest_stairs") {
             event.preventDefault();
+            if (waveController?.isBusy()) return;
             gameSession.teleportToNearestStairs();
             onRender();
             return;
@@ -92,6 +94,11 @@ export function attachGameInput({
                 return;
             }
 
+            if (waveController?.isBusy()) {
+                event.preventDefault();
+                return;
+            }
+
             const direction = keybindings.getDeltaForKey(
                 "directions",
                 event.key,
@@ -101,11 +108,24 @@ export function attachGameInput({
                 event.preventDefault();
                 const actionId = screenController.consumePendingDoorAction();
                 if (actionId) {
-                    gameSession.executeDoorAction(actionId, ...direction);
-                    onRender();
+                    if (waveController) {
+                        waveController.runAction(() =>
+                            gameSession.prepareDoorAction(
+                                actionId,
+                                ...direction,
+                            ),
+                        );
+                    } else {
+                        gameSession.executeDoorAction(actionId, ...direction);
+                        onRender();
+                    }
                 }
             }
 
+            return;
+        }
+
+        if (waveController?.isBusy()) {
             return;
         }
 
@@ -113,8 +133,12 @@ export function attachGameInput({
 
         if (action === "wait") {
             event.preventDefault();
-            gameSession.waitTurn();
-            onRender();
+            if (waveController) {
+                waveController.runAction(() => gameSession.prepareWaitTurn());
+            } else {
+                gameSession.waitTurn();
+                onRender();
+            }
             return;
         }
 
@@ -144,8 +168,14 @@ export function attachGameInput({
         if (!movement) return;
 
         event.preventDefault();
-        gameSession.movePlayer(...movement);
-        onRender();
+        if (waveController) {
+            waveController.runAction(() =>
+                gameSession.prepareMovePlayer(...movement),
+            );
+        } else {
+            gameSession.movePlayer(...movement);
+            onRender();
+        }
     };
 
     target.addEventListener("keydown", handleKeyDown);

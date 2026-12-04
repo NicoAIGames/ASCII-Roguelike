@@ -4,6 +4,7 @@ import { CombatSystem } from "../systems/combatSystem.js";
 import { DoorSystem } from "../systems/doorSystem.js";
 import { PerceptionSystem } from "../systems/perceptionSystem.js";
 import { EnemyAISystem } from "../systems/enemyAISystem.js";
+import { ProcessSystem } from "../systems/processSystem.js";
 
 /**
  * Builds floor-scoped gameplay systems backed by that floor's SpatialIndex.
@@ -13,6 +14,8 @@ export function createFloorContext({
     entityManager,
     terrainRegistry,
     enemyArchetypeRegistry,
+    processDefinitionRegistry,
+    interactionResolver = null,
     player,
     isPlayerInvulnerable,
     eventBus = null,
@@ -47,7 +50,6 @@ export function createFloorContext({
         spatialIndex,
     });
 
-    // Wrap CombatSystem.attack to enforce the dev-mode player invulnerability toggle.
     const originalAttack = combatSystem.attack.bind(combatSystem);
     combatSystem.attack = (attackerId, targetId) => {
         if (isPlayerInvulnerable() && targetId === player.id) {
@@ -92,6 +94,12 @@ export function createFloorContext({
         perceptionRange,
     });
 
+    const processSystem = new ProcessSystem(
+        floorEntityManager,
+        processDefinitionRegistry,
+        interactionResolver,
+    );
+
     return {
         spatialIndex,
         movementSystem,
@@ -99,5 +107,6 @@ export function createFloorContext({
         doorSystem,
         perceptionSystem,
         enemyAISystem,
+        processSystem,
     };
 }

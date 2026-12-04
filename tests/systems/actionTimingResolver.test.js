@@ -4,14 +4,21 @@ import assert from "node:assert/strict";
 import { ActionTimingResolver } from "../../src/systems/actionTimingResolver.js";
 import { StatResolver } from "../../src/systems/statResolver.js";
 import { SpeedComponent } from "../../src/components/speedComponent.js";
+import { ActionPointComponent } from "../../src/components/actionPointComponent.js";
 
-function createEntity(speed = 1) {
+function createEntity(speed = 1, maximumAP = null) {
     const speedComponent = new SpeedComponent(speed);
+    const apComponent =
+        maximumAP !== null ? new ActionPointComponent(maximumAP) : null;
 
     return {
         getComponent(ComponentType) {
             if (ComponentType === SpeedComponent) {
                 return speedComponent;
+            }
+
+            if (ComponentType === ActionPointComponent) {
+                return apComponent ?? undefined;
             }
 
             return undefined;
@@ -148,4 +155,31 @@ test("Custom base intervals are supported", () => {
 
     assert.equal(result.normalInterval, 10);
     assert.equal(result.totalElapsedTime, 10);
+});
+
+test("AP cost scales recovery inversely with maximumAP", () => {
+    const fastAction = resolver.resolve(createEntity(1, 100), {
+        actionCost: 50,
+    });
+    assert.equal(fastAction.recoveryTime, 5);
+
+    const slowAction = resolver.resolve(createEntity(1, 100), {
+        actionCost: 150,
+    });
+    assert.equal(slowAction.recoveryTime, 15);
+
+    const highAPActor = resolver.resolve(createEntity(1, 200), {
+        actionCost: 100,
+    });
+    assert.equal(highAPActor.recoveryTime, 5);
+});
+
+test("Integer tick mode rounds normal intervals for speed ratios", () => {
+    const tickResolver = new ActionTimingResolver(statResolver, 100, {
+        integerTicks: true,
+    });
+
+    assert.equal(tickResolver.resolve(createEntity(1, 100), { actionCost: 100 }).recoveryTime, 100);
+    assert.equal(tickResolver.resolve(createEntity(1.2, 100), { actionCost: 100 }).recoveryTime, 83);
+    assert.equal(tickResolver.resolve(createEntity(1.5, 100), { actionCost: 100 }).recoveryTime, 67);
 });
