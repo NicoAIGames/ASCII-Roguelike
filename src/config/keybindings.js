@@ -33,6 +33,7 @@ export const DEFAULT_KEYBINDINGS = Object.freeze({
         close_door: Object.freeze(["c"]),
         descend_stairs: Object.freeze([">"]),
         ascend_stairs: Object.freeze(["<"]),
+        wait: Object.freeze(["Numpad5"]),
     }),
     directions: Object.freeze({
         north: Object.freeze(["ArrowUp", "8", "Numpad8"]),
@@ -178,6 +179,23 @@ export class KeybindingManager {
         }
 
         return null;
+    }
+
+    /**
+     * Resolves an action from a KeyboardEvent, checking both `event.key` and
+     * `event.code` (so keys like `Numpad5` work regardless of NumLock state).
+     *
+     * @param {string} context - Input context name.
+     * @param {{ key?: string, code?: string }} event - Keyboard event or key-like object.
+     * @returns {string|null} Matching action name, or `null` if unbound.
+     */
+    getActionForEvent(context, event) {
+        if (!event || typeof event !== "object") return null;
+
+        return (
+            this.getActionForKey(context, event.key) ??
+            this.getActionForKey(context, event.code)
+        );
     }
 
     /**

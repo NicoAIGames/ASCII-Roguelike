@@ -1,30 +1,39 @@
 import { ActionLog } from "../ui/actionLog.js";
 import { ActionLogPanel } from "../ui/actionLogPanel.js";
 import { DoorDirectionSelector } from "../ui/doorDirectionSelector.js";
+import { MobileControls } from "../ui/mobileControls.js";
+import { MobileMenuPanel } from "../ui/mobileMenuPanel.js";
+import { computeViewportProfile } from "./viewportProfile.js";
 
 /** Identifiers for top-level UI screens managed by `ScreenController`. */
 export const GAME_SCREENS = Object.freeze({
     GAMEPLAY: "gameplay",
     ACTION_LOG: "action_log",
     SETTINGS: "settings",
+    MOBILE_MENU: "mobile_menu",
 });
 
 /**
- * Coordinates screen state, HUD, logs, and door-interaction overlays.
+ * Coordinates screen state, HUD, logs, platform layout switching, and
+ * desktop/mobile interaction overlays.
  */
 export class ScreenController {
     constructor({ elements, translator }) {
         this.elements = elements;
         this.translator = translator;
         this.currentScreen = GAME_SCREENS.GAMEPLAY;
+        this.returnScreen = GAME_SCREENS.GAMEPLAY;
 
         this.pendingDoorAction = null;
         this.pendingCollisionDoor = null;
 
         this.onOpenDoorOption = null;
+        this.viewportProfile = computeViewportProfile();
 
         this.actionLog = new ActionLog(elements.actionLogElement, {
             maxVisible: 5,
+            timedMaxVisible: 3,
+            timedDurationMs: 5000,
         });
 
         this.actionLogPanel = new ActionLogPanel({
@@ -47,10 +56,106 @@ export class ScreenController {
             },
         );
 
+        this.mobileControls = null;
+        this.mobileMenuPanel = null;
+
         this.bindEvents();
+        this.applyViewportProfile(this.viewportProfile);
     }
 
-    /** Attaches click handlers for HUD buttons, log panel close, and door popup options. */
+    /**
+     * Attaches mobile touch controls, scrollable extra menu, and live
+     * orientation/viewport listeners once the GameSession exists.
+     */
+    connectSession({ session, onRender }) {
+        this.session = session;
+        this.onRender = onRender;
+
+        this.mobileControls = new MobileControls({
+            container: this.elements.mobileControlsElement,
+            dpadElement: this.elements.mobileDpadElement,
+            contextActionsElement: this.elements.mobileContextActionsElement,
+            openDoorButton: this.elements.mobileOpenDoorButton,
+            closeDoorButton: this.elements.mobileCloseDoorButton,
+            descendButton: this.elements.mobileDescendButton,
+            ascendButton: this.elements.mobileAscendButton,
+            translator: this.translator,
+            onDirection: (dx, dy) => {
+                if (this.pendingDoorAction) {
+                    const actionId = this.consumePendingDoorAction();
+                    if (actionId) {
+                        session.executeDoorAction(actionId, dx, dy);
+                        onRender();
+                    }
+                    return;
+                }
+
+                session.movePlayer(dx, dy);
+                onRender();
+            },
+            onWait: () => {
+                session.waitTurn();
+                onRender();
+            },
+            onToggleDoorAction: (actionId) => {
+                if (this.pendingDoorAction === actionId) {
+                    this.cancelDoorDirectionSelection();
+                } else {
+                    this.startDoorDirectionSelection(actionId);
+                }
+                onRender();
+            },
+            onCancelDoor: () => {
+                this.cancelDoorDirectionSelection();
+                onRender();
+            },
+            onChangeFloor: (direction) => {
+                session.changeFloor(direction);
+                onRender();
+            },
+        });
+
+        this.mobileMenuPanel = new MobileMenuPanel({
+            panel: this.elements.mobileMenuPanelElement,
+            contentElement: this.elements.mobileMenuContentElement,
+            translator: this.translator,
+            getDevState: () => ({ ...session.devState }),
+            onToggleRevealMap: () => {
+                session.toggleRevealAll();
+                onRender();
+            },
+            onToggleInvulnerable: () => {
+                session.toggleInvulnerable();
+            },
+            onTeleportNearestStairs: () => {
+                session.teleportToNearestStairs();
+                this.returnToGameplay();
+                onRender();
+            },
+            onOpenActionLog: () => {
+                this.returnScreen = GAME_SCREENS.MOBILE_MENU;
+                this.setScreen(GAME_SCREENS.ACTION_LOG);
+            },
+            onOpenSettings: () => {
+                this.logMessage(this.translator.t("log.settingsNotImplemented"), {
+                    category: "system",
+                });
+            },
+            onSelectPlaceholder: (featureName) => {
+                this.logMessage(
+                    this.translator.t("log.featureNotImplemented", {
+                        feature: featureName,
+                    }),
+                    { category: "system" },
+                );
+            },
+        });
+
+        this.bindViewportListeners();
+        this.applyViewportProfile(computeViewportProfile());
+    }
+
+    /** Attaches click handlers for desktop/shared buttons and modal door popup. */
     bindEvents() {
         const {
             settingsButton,
@@ -58,6 +163,8 @@ export class ScreenController {
             closeActionLogButton,
             doorPopupOpenButton,
             doorPopupKickButton,
+            mobileMenuButton,
+            closeMobileMenuButton,
         } = this.elements;
 
         settingsButton.addEventListener("click", () => {
@@ -68,12 +175,13 @@ export class ScreenController {
 
         actionLogButton.addEventListener("click", () => {
             if (this.currentScreen === GAME_SCREENS.GAMEPLAY) {
+                this.returnScreen = GAME_SCREENS.GAMEPLAY;
                 this.setScreen(GAME_SCREENS.ACTION_LOG);
             }
         });
 
         closeActionLogButton.addEventListener("click", () => {
-            this.returnToGameplay();
+            this.setScreen(this.returnScreen ?? GAME_SCREENS.GAMEPLAY);
         });
 
         doorPopupOpenButton.addEventListener("click", () => {
@@ -83,6 +191,83 @@ export class ScreenController {
         doorPopupKickButton.addEventListener("click", () => {
             this.chooseDoorPopupOption("kick");
         });
+
+        mobileMenuButton?.addEventListener("click", () => {
+            if (this.currentScreen === GAME_SCREENS.GAMEPLAY) {
+                this.setScreen(GAME_SCREENS.MOBILE_MENU);
+            }
+        });
+
+        closeMobileMenuButton?.addEventListener("click", () => {
+            this.returnToGameplay();
+        });
+    }
+
+    /** Subscribes to resize, orientation, and pointer changes for instant layout updates. */
+    bindViewportListeners() {
+        const handleViewportChange = () => {
+            this.applyViewportProfile(computeViewportProfile());
+            this.onRender?.();
+        };
+
+        window.addEventListener("resize", handleViewportChange);
+        window.addEventListener("orientationchange", handleViewportChange);
+
+        if (typeof window.matchMedia === "function") {
+            const orientationMedia = window.matchMedia(
+                "(orientation: portrait)",
+            );
+            const pointerMedia = window.matchMedia("(pointer: coarse)");
+
+            orientationMedia.addEventListener?.(
+                "change",
+                handleViewportChange,
+            );
+            pointerMedia.addEventListener?.("change", handleViewportChange);
+        }
+    }
+
+    /**
+     * Applies platform (`desktop`/`mobile`), orientation (`portrait`/`landscape`),
+     * and size (`compact`/`large`) classes and toggles mobile UI behaviors.
+     */
+    applyViewportProfile(profile) {
+        this.viewportProfile = profile;
+        const { gameUI, mobileMenuButton } = this.elements;
+
+        gameUI.classList.toggle("platform-mobile", profile.isMobile);
+        gameUI.classList.toggle("platform-desktop", !profile.isMobile);
+        gameUI.classList.toggle(
+            "orientation-portrait",
+            profile.orientation === "portrait",
+        );
+        gameUI.classList.toggle(
+            "orientation-landscape",
+            profile.orientation === "landscape",
+        );
+        gameUI.classList.toggle("screen-large", profile.isLargeScreen);
+        gameUI.classList.toggle("screen-compact", !profile.isLargeScreen);
+
+        // Compact mobile screens show up to 3 vanishing 5s queued log lines;
+        // desktop and tablet-sized screens keep persistent recent log lines.
+        this.actionLog.setTimedMode(profile.isMobile && !profile.isLargeScreen);
+
+        if (mobileMenuButton) {
+            mobileMenuButton.hidden = !profile.isMobile;
+        }
+
+        if (this.mobileControls) {
+            this.mobileControls.setVisible(profile.isMobile);
+        }
+
+        if (!profile.isMobile && this.currentScreen === GAME_SCREENS.MOBILE_MENU) {
+            this.returnToGameplay();
+        }
+    }
+
+    /** Returns true when minimap should be drawn (desktop or tablet-sized mobile). */
+    shouldRenderMinimap() {
+        return !this.viewportProfile.isMobile || this.viewportProfile.isLargeScreen;
     }
 
     /** Updates the status text element and appends an entry to the action log. */
@@ -102,6 +287,16 @@ export class ScreenController {
             this.actionLogPanel.open();
         } else {
             this.actionLogPanel.close();
+        }
+
+        if (screen === GAME_SCREENS.MOBILE_MENU) {
+            this.mobileMenuPanel?.open();
+        } else {
+            this.mobileMenuPanel?.close();
+        }
+
+        if (isGameplay) {
+            this.returnScreen = GAME_SCREENS.GAMEPLAY;
         }
     }
 
@@ -156,7 +351,9 @@ export class ScreenController {
     /** Begins directional targeting for `"open_door"` or `"close_door"`. */
     startDoorDirectionSelection(actionId) {
         this.pendingDoorAction = actionId;
-        this.doorDirectionSelector.open(actionId);
+        if (!this.viewportProfile.isMobile) {
+            this.doorDirectionSelector.open(actionId);
+        }
     }
 
     /** Clears any pending door action and hides the directional selector. */
@@ -167,7 +364,17 @@ export class ScreenController {
 
     /** Cancels directional selection and logs the cancellation. */
     cancelDoorDirectionSelection() {
-        this.doorDirectionSelector.cancel();
+        if (this.doorDirectionSelector.active) {
+            this.doorDirectionSelector.cancel();
+            return;
+        }
+
+        if (this.pendingDoorAction) {
+            this.pendingDoorAction = null;
+            this.logMessage(this.translator.t("log.doorCancelled"), {
+                category: "door",
+            });
+        }
     }
 
     /** Returns and clears the queued door action ID after a direction is chosen. */
@@ -192,6 +399,16 @@ export class ScreenController {
             window.innerWidth,
             window.innerHeight,
         );
+    }
+
+    /** Refreshes mobile contextual buttons and D-pad door highlights. */
+    updateMobileControls(contextActions) {
+        if (!this.mobileControls || !this.viewportProfile.isMobile) return;
+
+        this.mobileControls.update({
+            ...contextActions,
+            pendingDoorAction: this.pendingDoorAction,
+        });
     }
 
     /** Refreshes the HUD's dungeon title, floor level, and player health bar. */

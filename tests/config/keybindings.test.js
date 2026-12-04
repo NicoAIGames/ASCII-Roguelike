@@ -12,6 +12,21 @@ test("KeybindingManager resolves default actions and directional deltas", () => 
     assert.equal(manager.getActionForKey("actions", "o"), "open_door");
     assert.deepEqual(manager.getDeltaForKey("directions", "7"), [-1, -1]);
     assert.equal(manager.getActionForKey("ui", "F1"), "open_settings");
+    assert.equal(
+        manager.getActionForEvent("actions", { key: "5", code: "Numpad5" }),
+        "wait",
+    );
+    assert.equal(
+        manager.getActionForEvent("actions", {
+            key: "Clear",
+            code: "Numpad5",
+        }),
+        "wait",
+    );
+    assert.equal(
+        manager.getActionForEvent("actions", { key: "5", code: "Digit5" }),
+        null,
+    );
 });
 
 test("KeybindingManager allows customizing and resetting bindings", () => {

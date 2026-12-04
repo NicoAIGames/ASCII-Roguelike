@@ -526,3 +526,337 @@ body {
     color: #aaa;
     font-size: 12px;
 }
+
+/* =========================================================
+   MOBILE & TABLET PLATFORM LAYOUTS
+   ========================================================= */
+
+#mobile-controls[hidden],
+#mobile-context-actions[hidden],
+.mobile-action-btn[hidden],
+#mobile-menu-button[hidden],
+#mobile-menu-panel[hidden] {
+    display: none !important;
+}
+
+/* Desktop hides mobile-only controls. */
+#game-ui.platform-desktop #mobile-controls,
+#game-ui.platform-desktop #mobile-menu-button,
+#game-ui.platform-desktop #mobile-menu-panel {
+    display: none !important;
+}
+
+/* Mobile replaces desktop right-side buttons and world-space door wheel. */
+#game-ui.platform-mobile #right-side-controls,
+#game-ui.platform-mobile #door-direction-selector {
+    display: none !important;
+}
+
+#game-ui.platform-mobile.menu-open #mobile-controls,
+#game-ui.platform-mobile.menu-open #mobile-menu-button {
+    display: none !important;
+}
+
+/* Compact phone screens hide the minimap; tablet-sized screens move it top-right. */
+#game-ui.platform-mobile.screen-compact #minimap {
+    display: none !important;
+}
+
+#game-ui.platform-mobile.screen-large #minimap {
+    top: calc(14px + env(safe-area-inset-top, 0px));
+    right: calc(14px + env(safe-area-inset-right, 0px));
+    bottom: auto;
+    width: min(220px, 28vw);
+}
+
+#game-ui.platform-mobile.screen-large.orientation-landscape #minimap {
+    top: calc(86px + env(safe-area-inset-top, 0px));
+}
+
+/* Portrait mobile HUD displays HP only for maximum dungeon vertical space. */
+#game-ui.platform-mobile.orientation-portrait #game-hud {
+    height: auto;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
+    gap: 0;
+}
+
+#game-ui.platform-mobile.orientation-portrait #dungeon-info {
+    display: none;
+}
+
+#game-ui.platform-mobile.orientation-portrait #health-display {
+    width: 100%;
+    max-width: 420px;
+}
+
+/* Landscape mobile HUD preserves normal dungeon info + HP in a slimmer bar. */
+#game-ui.platform-mobile.orientation-landscape #game-hud {
+    height: auto;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px;
+    gap: 6px;
+}
+
+#game-ui.platform-mobile.orientation-landscape #dungeon-name {
+    font-size: 16px;
+}
+
+#game-ui.platform-mobile.orientation-landscape #health-display {
+    width: min(380px, 60vw);
+}
+
+/* Mobile log positioning: clear of D-pad and bottom-right Menu button. */
+#game-ui.platform-mobile.orientation-portrait #recent-action-log {
+    left: calc(14px + env(safe-area-inset-left, 0px));
+    right: calc(14px + env(safe-area-inset-right, 0px));
+    bottom: calc(228px + env(safe-area-inset-bottom, 0px));
+    max-width: none;
+    font-size: 13px;
+}
+
+#game-ui.platform-mobile.orientation-landscape #recent-action-log {
+    left: auto;
+    right: calc(14px + env(safe-area-inset-right, 0px));
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    max-width: min(44vw, 380px);
+    text-align: right;
+    font-size: 13px;
+}
+
+/* Mobile bottom-left D-pad + contextual action buttons. */
+#mobile-controls {
+    position: absolute;
+    left: calc(14px + env(safe-area-inset-left, 0px));
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+#game-ui.platform-mobile.orientation-landscape #mobile-controls {
+    flex-direction: row-reverse;
+    align-items: flex-end;
+    gap: 12px;
+}
+
+#mobile-context-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    max-width: 220px;
+}
+
+#game-ui.platform-mobile.orientation-landscape #mobile-context-actions {
+    flex-direction: column;
+    max-width: 140px;
+}
+
+.mobile-action-btn {
+    min-height: 40px;
+    padding: 8px 12px;
+
+    border: 1px solid #8a7340;
+    border-radius: 6px;
+
+    background: rgba(24, 20, 12, 0.86);
+    color: #f4e6c2;
+    font: inherit;
+    font-size: 13px;
+    font-weight: bold;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.mobile-action-btn.active {
+    border-color: #ffd166;
+    background: rgba(74, 56, 18, 0.94);
+    color: #ffffff;
+}
+
+#mobile-dpad {
+    display: grid;
+    grid-template-columns: repeat(3, 52px);
+    grid-template-rows: repeat(3, 52px);
+    gap: 6px;
+}
+
+#game-ui.platform-mobile.orientation-landscape #mobile-dpad {
+    grid-template-columns: repeat(3, 44px);
+    grid-template-rows: repeat(3, 44px);
+    gap: 5px;
+}
+
+.mobile-dpad-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    padding: 0;
+    border: 1px solid rgba(200, 200, 200, 0.34);
+    border-radius: 8px;
+
+    background: rgba(14, 14, 14, 0.72);
+    color: #f0f0f0;
+    font: inherit;
+    font-size: 20px;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.mobile-dpad-btn:active {
+    background: rgba(255, 255, 255, 0.24);
+    border-color: #ffffff;
+}
+
+.mobile-dpad-btn.wait-btn {
+    font-size: 12px;
+    font-weight: bold;
+    background: rgba(26, 26, 30, 0.8);
+}
+
+.mobile-dpad-btn.door-target {
+    border-color: #ffd166;
+    background: rgba(96, 70, 22, 0.88);
+    color: #ffffff;
+}
+
+.mobile-dpad-btn.door-muted {
+    opacity: 0.35;
+}
+
+/* Mobile single bottom-right Menu button. */
+#mobile-menu-button {
+    position: absolute;
+    right: calc(14px + env(safe-area-inset-right, 0px));
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+
+    min-width: 84px;
+    min-height: 46px;
+    padding: 10px 16px;
+
+    border: 1px solid #777;
+    border-radius: 6px;
+
+    background: rgba(14, 14, 14, 0.88);
+    color: #eee;
+    font: inherit;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+#mobile-menu-button:active {
+    background: rgba(65, 65, 65, 0.95);
+}
+
+/* Scrollable mobile extra menu overlay. */
+#mobile-menu-panel {
+    position: fixed;
+    inset: 0;
+    z-index: 9998;
+
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+
+    display: flex;
+    flex-direction: column;
+    padding: calc(18px + env(safe-area-inset-top, 0px)) 18px
+        calc(18px + env(safe-area-inset-bottom, 0px));
+
+    background: rgba(8, 8, 8, 0.97);
+    color: #eee;
+}
+
+#mobile-menu-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+
+    padding-bottom: 14px;
+    border-bottom: 1px solid #444;
+}
+
+#mobile-menu-header h2 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: normal;
+}
+
+#close-mobile-menu {
+    min-height: 42px;
+    padding: 8px 16px;
+
+    border: 1px solid #777;
+    border-radius: 4px;
+    background: #181818;
+    color: #eee;
+    font: inherit;
+    cursor: pointer;
+}
+
+#mobile-menu-content {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+
+    padding-top: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.mobile-menu-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.mobile-menu-section-title {
+    margin: 0;
+    color: #aaa;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+.mobile-menu-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+
+    width: 100%;
+    min-height: 48px;
+    padding: 12px 14px;
+
+    border: 1px solid #444;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.05);
+    color: #eee;
+    font: inherit;
+    font-size: 15px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.mobile-menu-item:active {
+    background: rgba(255, 255, 255, 0.14);
+}
+
+.mobile-menu-item-badge {
+    color: #9ab;
+    font-size: 12px;
+}
+
+.mobile-menu-item.is-placeholder {
+    opacity: 0.68;
+}
