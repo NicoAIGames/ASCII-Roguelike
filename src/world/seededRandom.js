@@ -16,6 +16,7 @@ export function normalizeSeed(seed) {
 
         let value = BigInt(seed);
 
+        // Wrap integers modulo 2^128 so negative seeds map cleanly into [0, 2^128).
         value = ((value % (MASK_128 + 1n)) + (MASK_128 + 1n)) % (MASK_128 + 1n);
 
         return value.toString(16).padStart(32, "0");
@@ -102,6 +103,7 @@ export function createWorldSeed() {
  * Its complete internal state is 128 bits.
  */
 export class SeededRandom {
+    /** Initializes the 4×32-bit state words from the normalized 128-bit hex seed. */
     constructor(seed) {
         const normalized = normalizeSeed(seed);
 
@@ -121,10 +123,12 @@ export class SeededRandom {
         }
     }
 
+    /** Performs an unsigned 32-bit left bit rotation. */
     rotateLeft(value, shift) {
         return ((value << shift) | (value >>> (32 - shift))) >>> 0;
     }
 
+    /** Advances the xoshiro128** state and returns the next unsigned 32-bit integer. */
     nextUint32() {
         const s = this.state;
 
@@ -144,6 +148,7 @@ export class SeededRandom {
         return result;
     }
 
+    /** Returns a uniformly distributed float in [0, 1). */
     next() {
         return this.nextUint32() / 4294967296;
     }
@@ -175,6 +180,7 @@ export class SeededRandom {
             return min;
         }
 
+        // Largest multiple of `range` within 2^32; values >= limit are rejected for uniformity.
         const limit = Math.floor(4294967296 / range) * range;
 
         let value;
@@ -186,6 +192,7 @@ export class SeededRandom {
         return min + (value % range);
     }
 
+    /** Performs an in-place Fisher-Yates shuffle on `array` and returns it. */
     shuffle(array) {
         for (let i = array.length - 1; i > 0; i--) {
             const j = this.nextInt(0, i);

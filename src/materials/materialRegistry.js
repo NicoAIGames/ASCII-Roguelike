@@ -1,8 +1,18 @@
+/**
+ * Central immutable store for material definitions, enforcing physical, thermal,
+ * combustion, electrical, and interaction-modifier invariants on registration.
+ */
 export class MaterialRegistry {
     constructor() {
         this.materials = new Map();
     }
 
+    /**
+     * Validates, deep-clones, deep-freezes, and registers a material definition.
+     *
+     * @param {object} definition - Material specification object.
+     * @returns {object} The frozen, stored material definition.
+     */
     register(definition) {
         this.validate(definition);
 
@@ -10,24 +20,48 @@ export class MaterialRegistry {
             throw new Error(`Material already registered: ${definition.id}`);
         }
 
+        // Clone and deep-freeze so caller mutations cannot corrupt shared material data.
         const stored = structuredClone(definition);
         this.materials.set(stored.id, this.deepFreeze(stored));
 
         return this.materials.get(definition.id);
     }
 
+    /**
+     * Retrieves a registered material definition by ID.
+     *
+     * @param {string} id - Material identifier.
+     * @returns {object|undefined} Frozen material definition, or undefined if absent.
+     */
     get(id) {
         return this.materials.get(id);
     }
 
+    /**
+     * Checks whether a material ID is registered.
+     *
+     * @param {string} id - Material identifier.
+     * @returns {boolean} True if registered.
+     */
     has(id) {
         return this.materials.has(id);
     }
 
+    /**
+     * Returns all registered material definitions.
+     *
+     * @returns {Array<object>} Array of frozen material definitions.
+     */
     getAll() {
         return [...this.materials.values()];
     }
 
+    /**
+     * Validates all required categories, numeric ranges, and interaction rules
+     * of a material definition before registration.
+     *
+     * @param {object} definition - Material definition to validate.
+     */
     validate(definition) {
         if (!definition || typeof definition !== "object") {
             throw new TypeError("Material definition must be an object.");
@@ -89,6 +123,9 @@ export class MaterialRegistry {
         this.requireUnitInterval(flammability, "flammability");
         this.requireUnitInterval(smokeYield, "smokeYield");
 
+        // Enforce consistency between flammability and combustion parameters:
+        // flammable materials require valid ignition/energy values, while non-flammable
+        // materials must explicitly leave them null.
         if (flammability > 0) {
             this.requireFinite(ignitionTemperatureC, "ignitionTemperatureC");
             this.requirePositive(
@@ -183,12 +220,24 @@ export class MaterialRegistry {
         }
     }
 
+    /**
+     * Asserts that `value` is a finite number.
+     *
+     * @param {*} value - Value to validate.
+     * @param {string} name - Field name for error messages.
+     */
     requireFinite(value, name) {
         if (typeof value !== "number" || !Number.isFinite(value)) {
             throw new TypeError(`${name} must be a finite number.`);
         }
     }
 
+    /**
+     * Asserts that `value` is a strictly positive finite number (> 0).
+     *
+     * @param {*} value - Value to validate.
+     * @param {string} name - Field name for error messages.
+     */
     requirePositive(value, name) {
         this.requireFinite(value, name);
 
@@ -197,6 +246,12 @@ export class MaterialRegistry {
         }
     }
 
+    /**
+     * Asserts that `value` is a non-negative finite number (>= 0).
+     *
+     * @param {*} value - Value to validate.
+     * @param {string} name - Field name for error messages.
+     */
     requireNonNegative(value, name) {
         this.requireFinite(value, name);
 
@@ -205,6 +260,12 @@ export class MaterialRegistry {
         }
     }
 
+    /**
+     * Asserts that `value` is a finite number in the closed unit interval [0, 1].
+     *
+     * @param {*} value - Value to validate.
+     * @param {string} name - Field name for error messages.
+     */
     requireUnitInterval(value, name) {
         this.requireFinite(value, name);
 
@@ -213,6 +274,12 @@ export class MaterialRegistry {
         }
     }
 
+    /**
+     * Recursively freezes `object` and all nested non-frozen objects.
+     *
+     * @param {object} object - Object graph to freeze.
+     * @returns {object} The frozen root object.
+     */
     deepFreeze(object) {
         Object.freeze(object);
 

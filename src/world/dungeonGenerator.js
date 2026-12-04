@@ -14,7 +14,15 @@ import {
 
 export { DUNGEON_TERRAIN, DUNGEON_GLYPHS };
 
+/**
+ * Procedurally generates a single connected dungeon floor on a `GridWorld`
+ * using a sectioned grid layout, varied room shapes, corridors, doors, and stairs.
+ */
 export class DungeonGenerator {
+    /**
+     * Validates dungeon configuration and partitions the floor into grid sections
+     * sized to guarantee non-overlapping room placement with 1-tile outer walls.
+     */
     constructor({
         width = 50,
         height = 30,
@@ -77,11 +85,13 @@ export class DungeonGenerator {
         this.seed = normalizeSeed(seed);
         this.randomGenerator = new SeededRandom(this.seed);
 
+        // Aspect-aware grid partitioning so sections remain roughly proportional.
         this.columns = Math.ceil(Math.sqrt((maxRooms * width) / height));
         this.rows = Math.ceil(maxRooms / this.columns);
         this.sectionWidth = Math.floor((width - 2) / this.columns);
         this.sectionHeight = Math.floor((height - 2) / this.rows);
 
+        // Each section needs 1 tile of padding around the smallest possible room.
         if (
             this.sectionWidth < minRoomWidth + 2 ||
             this.sectionHeight < minRoomHeight + 2 ||
@@ -94,14 +104,20 @@ export class DungeonGenerator {
         }
     }
 
+    /** Returns a deterministic floating-point number in [0, 1). */
     random() {
         return this.randomGenerator.next();
     }
 
+    /** Returns a deterministic integer in the inclusive range [min, max]. */
     randomInt(min, max) {
         return this.randomGenerator.nextInt(min, max);
     }
 
+    /**
+     * Generates a complete dungeon floor: rooms, spanning corridors plus loops,
+     * validated entrance doors, and upward/downward stairs.
+     */
     generate() {
         // Reset the RNG so repeated calls with this seed are identical.
         this.randomGenerator = new SeededRandom(this.seed);
@@ -181,6 +197,7 @@ export class DungeonGenerator {
         return { world, rooms, stairs, connections, sections };
     }
 
+    /** Builds the full grid of non-overlapping rectangular sections inside the outer wall border. */
     createSections() {
         const sections = [];
 
@@ -201,6 +218,7 @@ export class DungeonGenerator {
         return sections;
     }
 
+    /** Returns all sections orthogonally adjacent to `section`. */
     getSectionNeighbors(section, sections) {
         return sections.filter(
             (candidate) =>
@@ -210,6 +228,10 @@ export class DungeonGenerator {
         );
     }
 
+    /**
+     * Grows a contiguous subset of up to `maxRooms` sections via randomized
+     * frontier expansion so all placed rooms form a single connected region.
+     */
     selectConnectedSections() {
         const allSections = this.createSections();
         const start = allSections[this.randomInt(0, allSections.length - 1)];
@@ -252,6 +274,7 @@ export class DungeonGenerator {
         return selected;
     }
 
+    /** Places one randomly sized and shaped room inside each selected section. */
     generateRooms(sections = this.selectConnectedSections()) {
         const rooms = [];
         const rng = {
@@ -295,24 +318,29 @@ export class DungeonGenerator {
         return rooms;
     }
 
+    /** Carves all floor tiles belonging to `room` into `world`. */
     carveRoom(world, room) {
         for (const tile of room.floorTiles) {
             world.setTerrain(tile.x, tile.y, DUNGEON_TERRAIN.FLOOR);
         }
     }
 
+    /** Returns the center coordinates of `room`. */
     center(room) {
         return roomCenter(room);
     }
 
+    /** Checks whether `position` lies on one of `room`'s floor tiles. */
     isInsideRoom(position, room) {
         return isInsideRoom(position, room);
     }
 
+    /** Checks whether `position` lies on the outer floor boundary of `room`. */
     isRoomBoundaryTile(position, room) {
         return isRoomBoundaryTile(position, room);
     }
 
+    /** Returns indices of rooms occupying sections orthogonally adjacent to `roomIndex`. */
     getRoomNeighbors(roomIndex, rooms) {
         const room = rooms[roomIndex];
         const neighbors = [];
@@ -333,6 +361,7 @@ export class DungeonGenerator {
         return neighbors;
     }
 
+    /** Returns a new deterministically shuffled copy of `array`. */
     shuffle(array) {
         const result = [...array];
 
@@ -344,6 +373,10 @@ export class DungeonGenerator {
         return result;
     }
 
+    /**
+     * Builds a spanning tree across all rooms via randomized DFS, then adds
+     * optional loop edges according to `extraConnectionChance`.
+     */
     generateConnections(rooms) {
         if (rooms.length <= 1) return [];
 
@@ -396,10 +429,15 @@ export class DungeonGenerator {
         return treeEdges;
     }
 
+    /** Produces an order-independent lookup key for an undirected room edge. */
     getConnectionKey(a, b) {
         return a < b ? `${a},${b}` : `${b},${a}`;
     }
 
+    /**
+     * Finds the pair of rooms with the greatest graph distance (tree/network diameter)
+     * using all-pairs BFS over the room connection graph.
+     */
     findFarthestRooms(rooms, connections) {
         if (rooms.length <= 1) return [0, 0];
 
@@ -437,6 +475,10 @@ export class DungeonGenerator {
         return bestPair;
     }
 
+    /**
+     * Places upward and downward staircases in the two farthest rooms
+     * (falling back to opposite corners if only a single room exists).
+     */
     placeStairs(world, rooms, connections = []) {
         const [upIndex, downIndex] = this.findFarthestRooms(rooms, connections);
 

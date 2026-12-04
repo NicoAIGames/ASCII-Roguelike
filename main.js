@@ -8,6 +8,7 @@ import { GameSession } from "./src/app/gameSession.js";
 import { ScreenController } from "./src/app/screenController.js";
 import { attachGameInput } from "./src/app/inputController.js";
 
+/** Collects all DOM elements required by the renderers and `ScreenController`. */
 function collectElements() {
     return {
         canvas: document.getElementById("game-canvas"),
@@ -34,6 +35,7 @@ function collectElements() {
     };
 }
 
+/** Bootstraps configuration, localization, data registries, renderers, session, and input. */
 async function initializeGame() {
     const elements = collectElements();
     const settings = new GameSettings();
@@ -72,6 +74,7 @@ async function initializeGame() {
         render();
     };
 
+    /** Pulls a fresh render snapshot and redraws HUD, main canvas, overlays, and minimap. */
     function render() {
         const snapshot = session.getRenderSnapshot();
 

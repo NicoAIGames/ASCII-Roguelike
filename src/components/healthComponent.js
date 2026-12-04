@@ -1,7 +1,16 @@
 import { Component } from "../ecs/component.js";
 import { requireNonNegative, requirePositive } from "./validation.js";
 
+/**
+ * Tracks an entity's hit points with the invariant `0 <= current <= maximum`.
+ */
 export class HealthComponent extends Component {
+    /**
+     * Creates a health component.
+     *
+     * @param {number} current - Initial hit points (non-negative, `<= maximum`).
+     * @param {number} maximum - Positive maximum hit points.
+     */
     constructor(current, maximum) {
         super();
 
@@ -18,6 +27,11 @@ export class HealthComponent extends Component {
         this.maximum = maximum;
     }
 
+    /**
+     * Whether the entity still has positive hit points.
+     *
+     * @returns {boolean} True when `current > 0`.
+     */
     get isAlive() {
         return this.current > 0;
     }

@@ -1,6 +1,14 @@
 import { Component } from "../ecs/component.js";
 
+/**
+ * Marks an entity as an enemy and links it to its archetype definition ID.
+ */
 export class EnemyComponent extends Component {
+    /**
+     * Creates an enemy marker component.
+     *
+     * @param {string} archetypeId - Non-empty enemy archetype identifier.
+     */
     constructor(archetypeId) {
         super();
 
@@ -13,6 +21,11 @@ export class EnemyComponent extends Component {
         this.archetypeId = archetypeId;
     }
 
+    /**
+     * Returns the enemy's archetype identifier.
+     *
+     * @returns {string} Archetype ID.
+     */
     getArchetypeId() {
         return this.archetypeId;
     }

@@ -1,6 +1,17 @@
 import { PositionComponent } from "../components/positionComponent.js";
 
+/**
+ * Handles opening and closing adjacent door tiles by transitioning terrain IDs
+ * on the GridWorld while enforcing occupancy and bounds checks.
+ */
 export class DoorSystem {
+    /**
+     * @param {object} options
+     * @param {object} options.entityManager - Entity registry used to resolve actor entities.
+     * @param {object} options.spatialIndex - Spatial index backed by a GridWorld.
+     * @param {string} [options.closedDoorTerrain="door"] - Terrain ID representing a closed door.
+     * @param {string} [options.openDoorTerrain="open_door"] - Terrain ID representing an open door.
+     */
     constructor({
         entityManager,
         spatialIndex,
@@ -44,6 +55,14 @@ export class DoorSystem {
         this.openDoorTerrain = openDoorTerrain;
     }
 
+    /**
+     * Attempts to open a closed door at `(dx, dy)` relative to `entityId`.
+     *
+     * @param {number} entityId - Acting entity ID.
+     * @param {number} dx - Horizontal offset in {-1, 0, 1}.
+     * @param {number} dy - Vertical offset in {-1, 0, 1}.
+     * @returns {object} Result with `success` and either transition metadata or failure `reason`.
+     */
     openDoor(entityId, dx, dy) {
         return this.changeDoorState(
             entityId,
@@ -54,6 +73,15 @@ export class DoorSystem {
         );
     }
 
+    /**
+     * Attempts to close an open door at `(dx, dy)` relative to `entityId`,
+     * failing if the doorway tile is currently occupied by any entity.
+     *
+     * @param {number} entityId - Acting entity ID.
+     * @param {number} dx - Horizontal offset in {-1, 0, 1}.
+     * @param {number} dy - Vertical offset in {-1, 0, 1}.
+     * @returns {object} Result with `success` and either transition metadata or failure `reason`.
+     */
     closeDoor(entityId, dx, dy) {
         const result = this.getTarget(entityId, dx, dy);
 
@@ -70,6 +98,7 @@ export class DoorSystem {
             };
         }
 
+        // Prevent closing a door onto an entity standing in the doorway.
         const occupants = this.spatialIndex.getEntitiesAt(
             position.x + dx,
             position.y + dy,
@@ -102,6 +131,16 @@ export class DoorSystem {
         };
     }
 
+    /**
+     * Transitions an adjacent door tile from `fromTerrain` to `toTerrain` if valid.
+     *
+     * @param {number} entityId - Acting entity ID.
+     * @param {number} dx - Horizontal offset in {-1, 0, 1}.
+     * @param {number} dy - Vertical offset in {-1, 0, 1}.
+     * @param {string} fromTerrain - Expected current terrain ID.
+     * @param {string} toTerrain - Target terrain ID after transition.
+     * @returns {object} Transition outcome.
+     */
     changeDoorState(entityId, dx, dy, fromTerrain, toTerrain) {
         const result = this.getTarget(entityId, dx, dy);
 
@@ -140,6 +179,15 @@ export class DoorSystem {
         };
     }
 
+    /**
+     * Validates direction offsets, entity state, and bounds, then inspects the
+     * terrain at the adjacent target coordinates.
+     *
+     * @param {number} entityId - Acting entity ID.
+     * @param {number} dx - Horizontal offset in {-1, 0, 1}.
+     * @param {number} dy - Vertical offset in {-1, 0, 1}.
+     * @returns {object} Validation result with actor `position` and `target.terrainId` on success.
+     */
     getTarget(entityId, dx, dy) {
         if (
             !Number.isInteger(dx) ||
@@ -182,6 +230,7 @@ export class DoorSystem {
             };
         }
 
+        // Support both lightweight getTerrain() and full getTile() world adapters.
         const terrainId =
             typeof this.world.getTerrain === "function"
                 ? this.world.getTerrain(x, y, position.z)

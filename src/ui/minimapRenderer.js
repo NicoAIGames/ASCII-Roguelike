@@ -1,5 +1,9 @@
 import { PLAYER_COLOR, getTerrainRenderColor } from "./renderPalette.js";
 
+/**
+ * Renders a scaled-to-fit overview of explored dungeon terrain, the active
+ * camera viewport rectangle, and the player's position on a minimap canvas.
+ */
 export class MinimapRenderer {
     constructor(canvas) {
         if (!canvas) {
@@ -16,6 +20,7 @@ export class MinimapRenderer {
         this.padding = 8;
     }
 
+    /** Redraws the minimap for the player's current Z-plane and optional camera viewport. */
     render(world, player, visibleTiles, exploredTiles, viewport = null) {
         if (!world || !player || !visibleTiles || !exploredTiles) {
             throw new TypeError("Invalid minimap render arguments.");

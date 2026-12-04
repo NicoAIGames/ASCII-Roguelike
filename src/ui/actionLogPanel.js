@@ -1,3 +1,7 @@
+/**
+ * Full-screen overlay panel displaying the complete timestamped history
+ * of `ActionLog` entries.
+ */
 export class ActionLogPanel {
     constructor({ panel, entriesElement, actionLog, translator = null }) {
         if (!panel || !entriesElement || !actionLog) {
@@ -13,10 +17,12 @@ export class ActionLogPanel {
         this.isOpen = false;
     }
 
+    /** Translates `key` via the optional translator, returning `fallback` when absent. */
     t(key, params = {}, fallback = key) {
         return this.translator ? this.translator.t(key, params) : fallback;
     }
 
+    /** Renders all entries and reveals the full-screen log panel. */
     open() {
         this.render();
         this.panel.hidden = false;
@@ -24,12 +30,14 @@ export class ActionLogPanel {
         this.isOpen = true;
     }
 
+    /** Hides the full-screen log panel and updates accessibility attributes. */
     close() {
         this.panel.hidden = true;
         this.panel.setAttribute("aria-hidden", "true");
         this.isOpen = false;
     }
 
+    /** Toggles the log panel between open and closed states. */
     toggle() {
         if (this.isOpen) {
             this.close();
@@ -38,6 +46,7 @@ export class ActionLogPanel {
         }
     }
 
+    /** Populates the scrollable container with all recorded entries and scrolls to bottom. */
     render() {
         this.entriesElement.replaceChildren();
 

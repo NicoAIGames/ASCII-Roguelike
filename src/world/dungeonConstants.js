@@ -1,3 +1,4 @@
+/** Canonical terrain identifiers used across dungeon generation and validation. */
 export const DUNGEON_TERRAIN = Object.freeze({
     WALL: "wall",
     FLOOR: "floor",
@@ -7,6 +8,7 @@ export const DUNGEON_TERRAIN = Object.freeze({
     STAIRS_DOWN: "stairs_down",
 });
 
+/** Default ASCII display glyphs mapped by terrain identifier. */
 export const DUNGEON_GLYPHS = Object.freeze({
     wall: "#",
     floor: ".",

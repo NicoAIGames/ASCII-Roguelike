@@ -5,9 +5,25 @@ import {
     requireUnitInterval,
 } from "./validation.js";
 
+/** Supported rule evaluation modes for interaction modifiers. */
 const VALID_MODES = ["multiply", "add", "set", "immune", "absorb"];
 
+/**
+ * Holds prioritized, optionally temperature-conditioned rules that alter incoming
+ * interactions (such as damage types or environmental effects) on an entity.
+ */
 export class InteractionModifierComponent extends Component {
+    /**
+     * Validates and stores an array of interaction modifier rules with unique IDs.
+     *
+     * Mode-specific `value` constraints:
+     * - `"multiply"` / `"set"`: non-negative finite number.
+     * - `"add"`: any finite number.
+     * - `"absorb"`: unit interval `[0, 1]` representing absorption fraction.
+     * - `"immune"`: value unused (defaults to `0`).
+     *
+     * @param {Array<Object>} [rules=[]] - Interaction rule definitions.
+     */
     constructor(rules = []) {
         super();
 
@@ -77,6 +93,7 @@ export class InteractionModifierComponent extends Component {
                 );
             }
 
+            // Shallow-copy condition so external mutations to input objects cannot leak in.
             return {
                 id: rule.id,
                 interactionType: rule.interactionType,

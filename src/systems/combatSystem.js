@@ -4,7 +4,17 @@ import { CombatStatsComponent } from "../components/combatStatsComponent.js";
 import { IdentityComponent } from "../components/identityComponent.js";
 import { EnemyComponent } from "../components/enemyComponent.js";
 
+/**
+ * Resolves melee combat attacks between adjacent entities on the same depth,
+ * rolling dice damage and removing defeated enemy entities from the world.
+ */
 export class CombatSystem {
+    /**
+     * @param {object} options
+     * @param {object} options.entityManager - Entity registry/lifecycle manager.
+     * @param {object} options.spatialIndex - Spatial index tracking entity positions.
+     * @param {Function} [options.random=Math.random] - RNG returning values in [0, 1).
+     */
     constructor({ entityManager, spatialIndex, random = Math.random }) {
         if (!entityManager || typeof entityManager.getEntity !== "function") {
             throw new TypeError("A valid EntityManager is required.");
@@ -23,6 +33,13 @@ export class CombatSystem {
         this.random = random;
     }
 
+    /**
+     * Rolls `dice.count` dice with `dice.sides` faces, adds `dice.bonus`,
+     * and clamps the total at 0.
+     *
+     * @param {{count: number, sides: number, bonus: number}} dice - Damage dice specification.
+     * @returns {{rolls: number[], bonus: number, total: number}}
+     */
     rollDamage(dice) {
         let total = dice.bonus;
         const rolls = [];
@@ -54,6 +71,15 @@ export class CombatSystem {
         };
     }
 
+    /**
+     * Executes a melee attack from `attackerId` against `targetId` if both
+     * are active, validly equipped with required components, and Chebyshev-adjacent
+     * on the same z-level.
+     *
+     * @param {number} attackerId - Entity ID of the attacker.
+     * @param {number} targetId - Entity ID of the target.
+     * @returns {object} Attack outcome describing success/failure, damage, and defeat/destruction state.
+     */
     attack(attackerId, targetId) {
         if (!Number.isInteger(attackerId) || !Number.isInteger(targetId)) {
             throw new TypeError("Attacker and target IDs must be integers.");
@@ -91,6 +117,7 @@ export class CombatSystem {
             return { success: false, reason: "target_already_dead" };
         }
 
+        // Melee range requires 8-way adjacency (Chebyshev distance === 1) on the same z-level.
         const dx = Math.abs(attackerPosition.x - targetPosition.x);
         const dy = Math.abs(attackerPosition.y - targetPosition.y);
 
@@ -110,6 +137,8 @@ export class CombatSystem {
         const targetName = targetIdentity?.name ?? target.name;
 
         const targetDefeated = !targetHealth.isAlive;
+        // Enemies are immediately purged from the spatial index and entity manager
+        // on defeat, whereas non-enemy targets (e.g., player) remain for game-over handling.
         const targetDestroyed =
             targetDefeated && target.hasComponent(EnemyComponent);
 

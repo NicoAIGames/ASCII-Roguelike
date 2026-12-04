@@ -47,6 +47,7 @@ export function createFloorContext({
         spatialIndex,
     });
 
+    // Wrap CombatSystem.attack to enforce the dev-mode player invulnerability toggle.
     const originalAttack = combatSystem.attack.bind(combatSystem);
     combatSystem.attack = (attackerId, targetId) => {
         if (isPlayerInvulnerable() && targetId === player.id) {

@@ -3,6 +3,10 @@ import { DungeonGenerator, DUNGEON_TERRAIN } from "./dungeonGenerator.js";
 import { SpatialIndex } from "./spatialIndex.js";
 import { EnemySpawner } from "../systems/enemySpawner.js";
 
+/**
+ * Generates and populates a single dungeon floor using deterministic layout and
+ * enemy-spawning seeds, returning its `GridWorld`, `SpatialIndex`, rooms, and stairs.
+ */
 export function createDungeonLevel({
     depth,
     seeds,

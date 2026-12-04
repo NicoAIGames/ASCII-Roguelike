@@ -1,3 +1,7 @@
+/**
+ * Stores chronological gameplay log entries and renders the most recent
+ * `maxVisible` lines into the HUD's recent-events element.
+ */
 export class ActionLog {
     constructor(element, { maxVisible = 5 } = {}) {
         if (!element) {
@@ -13,6 +17,7 @@ export class ActionLog {
         this.entries = [];
     }
 
+    /** Appends a new log entry, refreshes the recent-log HUD, and returns the entry. */
     add(message, { worldTime = null, category = "general" } = {}) {
         if (typeof message !== "string" || !message.trim()) {
             throw new TypeError("Log message must be a non-empty string.");
@@ -32,6 +37,7 @@ export class ActionLog {
         return entry;
     }
 
+    /** Rebuilds the DOM list to display only the trailing `maxVisible` entries. */
     renderRecent() {
         this.element.replaceChildren();
 
@@ -47,10 +53,12 @@ export class ActionLog {
         }
     }
 
+    /** Returns shallow-cloned copies of all recorded log entries. */
     getEntries() {
         return this.entries.map((entry) => ({ ...entry }));
     }
 
+    /** Removes all recorded entries and clears the HUD element. */
     clear() {
         this.entries = [];
         this.element.replaceChildren();

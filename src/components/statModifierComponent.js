@@ -1,8 +1,18 @@
 import { Component } from "../ecs/component.js";
 
+/** Supported numeric stat modifier modes. */
 const VALID_MODES = ["add", "multiply"];
 
+/**
+ * Maintains a collection of named additive or multiplicative stat modifiers
+ * attached to an entity.
+ */
 export class StatModifierComponent extends Component {
+    /**
+     * Creates a stat modifier component and validates any initial modifiers.
+     *
+     * @param {Array<{id: string, stat: string, mode: ("add"|"multiply"), value: number}>} [modifiers=[]] - Initial stat modifiers.
+     */
     constructor(modifiers = []) {
         super();
 
@@ -17,6 +27,13 @@ export class StatModifierComponent extends Component {
         }
     }
 
+    /**
+     * Validates and registers a stat modifier with a unique ID.
+     * Multiplicative modifiers must be non-negative to prevent negative stat inversions.
+     *
+     * @param {{id: string, stat: string, mode: ("add"|"multiply"), value: number}} modifier - Modifier definition.
+     * @returns {StatModifierComponent} This component for chaining.
+     */
     addModifier({ id, stat, mode, value }) {
         if (typeof id !== "string" || !id.trim()) {
             throw new TypeError("Modifier ID must be a non-empty string.");
@@ -49,6 +66,12 @@ export class StatModifierComponent extends Component {
         return this;
     }
 
+    /**
+     * Removes a modifier by its unique identifier.
+     *
+     * @param {string} id - Modifier ID to remove.
+     * @returns {boolean} True if a matching modifier was removed.
+     */
     removeModifier(id) {
         const index = this.modifiers.findIndex(
             (modifier) => modifier.id === id,
@@ -62,12 +85,23 @@ export class StatModifierComponent extends Component {
         return true;
     }
 
+    /**
+     * Returns shallow copies of all modifiers targeting a specific stat.
+     *
+     * @param {string} stat - Stat identifier.
+     * @returns {Array<{id: string, stat: string, mode: string, value: number}>} Matching modifier copies.
+     */
     getModifiersForStat(stat) {
         return this.modifiers
             .filter((modifier) => modifier.stat === stat)
             .map((modifier) => ({ ...modifier }));
     }
 
+    /**
+     * Returns shallow copies of every modifier stored on this component.
+     *
+     * @returns {Array<{id: string, stat: string, mode: string, value: number}>} Cloned modifier list.
+     */
     getAllModifiers() {
         return this.modifiers.map((modifier) => ({ ...modifier }));
     }

@@ -1,5 +1,8 @@
 import { DUNGEON_TERRAIN } from "./dungeonConstants.js";
 
+/**
+ * Computes the integer center coordinate of a room's bounding box.
+ */
 export function roomCenter(room) {
     return {
         x: Math.floor(room.x + room.width / 2),
@@ -7,10 +10,16 @@ export function roomCenter(room) {
     };
 }
 
+/**
+ * Checks whether a tile coordinate belongs to a room's carved floor set.
+ */
 export function isInsideRoom(position, room) {
     return room.floorTileKeys.has(`${position.x},${position.y}`);
 }
 
+/**
+ * Returns true if any orthogonal neighbor of `position` lies outside `room`.
+ */
 export function isAdjacentToRoomBoundary(position, room) {
     const neighbors = [
         { x: position.x + 1, y: position.y },
@@ -22,6 +31,9 @@ export function isAdjacentToRoomBoundary(position, room) {
     return neighbors.some((neighbor) => !isInsideRoom(neighbor, room));
 }
 
+/**
+ * Returns true if `position` is a floor tile on the outer perimeter of `room`.
+ */
 export function isRoomBoundaryTile(position, room) {
     if (!isInsideRoom(position, room)) {
         return false;
@@ -30,6 +42,10 @@ export function isRoomBoundaryTile(position, room) {
     return isAdjacentToRoomBoundary(position, room);
 }
 
+/**
+ * Selects a corridor layout style using weighted random probabilities:
+ * 35% l-shaped, 25% bent, 20% winding, 20% wide.
+ */
 export function chooseCorridorStyle(randomInt) {
     const roll = randomInt(0, 99);
 
@@ -40,6 +56,10 @@ export function chooseCorridorStyle(randomInt) {
     return "wide";
 }
 
+/**
+ * Builds an orthogonal Manhattan path between `start` and `end`,
+ * stepping along X first when `horizontalFirst` is true, or Y first otherwise.
+ */
 export function createOrthogonalPath(start, end, horizontalFirst) {
     const path = [{ ...start }];
 
@@ -71,6 +91,9 @@ export function createOrthogonalPath(start, end, horizontalFirst) {
     return path;
 }
 
+/**
+ * Connects an ordered list of waypoints into a single continuous orthogonal path.
+ */
 export function joinPaths(waypoints, random) {
     const path = [];
 
@@ -91,6 +114,10 @@ export function joinPaths(waypoints, random) {
     return path;
 }
 
+/**
+ * Generates an orthogonal tile path between the centers of two rooms
+ * according to the requested corridor style.
+ */
 export function createCorridorPath(
     firstRoom,
     secondRoom,
@@ -106,6 +133,7 @@ export function createCorridorPath(
     }
 
     if (style === "bent") {
+        // Pick a single intermediate corner within the bounding box of both centers.
         const waypoint = {
             x: randomInt(Math.min(start.x, end.x), Math.max(start.x, end.x)),
             y: randomInt(Math.min(start.y, end.y), Math.max(start.y, end.y)),
@@ -115,6 +143,7 @@ export function createCorridorPath(
     }
 
     if (style === "winding") {
+        // Place two waypoints at one-third and two-thirds horizontal progress.
         const firstWaypoint = {
             x: Math.round(start.x + (end.x - start.x) / 3),
             y: randomInt(Math.min(start.y, end.y), Math.max(start.y, end.y)),
@@ -131,6 +160,10 @@ export function createCorridorPath(
     throw new RangeError(`Unknown corridor style: ${style}`);
 }
 
+/**
+ * Returns the adjacent tile perpendicular to the corridor's travel direction
+ * at `index`, used to widen corridors to 2 tiles.
+ */
 export function getCorridorSidePosition(path, index) {
     const position = path[index];
 
@@ -140,6 +173,7 @@ export function getCorridorSidePosition(path, index) {
     const dx = next.x - previous.x;
     const dy = next.y - previous.y;
 
+    // Offset downward for horizontal segments, rightward for vertical segments.
     if (Math.abs(dx) >= Math.abs(dy)) {
         return {
             x: position.x,
@@ -153,6 +187,9 @@ export function getCorridorSidePosition(path, index) {
     };
 }
 
+/**
+ * Checks whether `position` orthogonally borders any floor tile of `room`.
+ */
 export function isAdjacentToRoom(position, room) {
     const neighbors = [
         { x: position.x + 1, y: position.y },
@@ -164,6 +201,10 @@ export function isAdjacentToRoom(position, room) {
     return neighbors.some((neighbor) => isInsideRoom(neighbor, room));
 }
 
+/**
+ * Finds the first index along `path` outside `room`, scanning from the start
+ * or end depending on `fromEnd`. Returns -1 if the path never leaves `room`.
+ */
 export function findRoomExitIndex(path, room, fromEnd = false) {
     const start = fromEnd ? path.length - 1 : 0;
     const direction = fromEnd ? -1 : 1;
@@ -177,6 +218,10 @@ export function findRoomExitIndex(path, room, fromEnd = false) {
     return -1;
 }
 
+/**
+ * Carves floor tiles along `path` into `world`, optionally widening to 2 tiles
+ * while preserving the outer perimeter walls and avoiding unintended room breaches.
+ */
 export function carveCorridor({
     world,
     path,
@@ -186,6 +231,8 @@ export function carveCorridor({
     boundsWidth,
     boundsHeight,
 }) {
+    // Track the exact tile index where the corridor first exits each endpoint room
+    // so wide corridors only open onto the rooms they intend to connect.
     const entranceIndices = new Map();
 
     if (endpointRooms.length >= 2) {
@@ -211,6 +258,7 @@ export function carveCorridor({
 
         const extraPosition = getCorridorSidePosition(path, i);
 
+        // Keep the 1-tile outer border of the dungeon intact as walls.
         if (
             extraPosition.x <= 0 ||
             extraPosition.x >= boundsWidth - 1 ||
@@ -229,6 +277,7 @@ export function carveCorridor({
         );
 
         if (adjacentRooms.length > 0) {
+            // Only widen beside a room wall at the designated entrance of an endpoint room.
             const allowedEntranceWidening =
                 endpointRooms.some(
                     (room) =>
@@ -250,6 +299,9 @@ export function carveCorridor({
     }
 }
 
+/**
+ * Returns true if the terrain at `position` is walkable for a door approach.
+ */
 export function isWalkableDoorApproach(world, position) {
     const terrain =
         typeof world.getTerrain === "function"
@@ -265,6 +317,10 @@ export function isWalkableDoorApproach(world, position) {
     );
 }
 
+/**
+ * Validates that `path[index]` is outside all rooms, framed by two opposite
+ * walls perpendicular to the corridor, and flanked by walkable approach tiles.
+ */
 export function isValidDoorPosition(world, path, index, rooms) {
     const position = path[index];
 
@@ -287,6 +343,7 @@ export function isValidDoorPosition(world, path, index, rooms) {
     let approachA;
     let approachB;
 
+    // Doors must sit across the corridor axis, with walls on the sides and walkable tiles ahead/behind.
     if (dx !== 0) {
         wallA = { x: position.x, y: position.y - 1 };
         wallB = { x: position.x, y: position.y + 1 };
@@ -322,6 +379,10 @@ export function isValidDoorPosition(world, path, index, rooms) {
     );
 }
 
+/**
+ * Scans `path` starting from `room`'s center toward the outside and returns
+ * the first valid doorway tile immediately outside `room`, or null if unsuitable.
+ */
 export function findRoomEntrance(path, room, fromEnd, world, rooms = []) {
     const start = fromEnd ? path.length - 1 : 0;
     const direction = fromEnd ? -1 : 1;
@@ -337,6 +398,7 @@ export function findRoomEntrance(path, room, fromEnd, world, rooms = []) {
             return [{ ...position }];
         }
 
+        // Stop at the first exterior tile so doors aren't placed deep inside corridors.
         return null;
     }
 

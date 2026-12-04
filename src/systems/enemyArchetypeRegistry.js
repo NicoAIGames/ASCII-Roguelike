@@ -1,3 +1,7 @@
+/**
+ * Returns a defensive copy of an enemy archetype definition so callers
+ * cannot mutate internal `damageDice` or `tags` structures.
+ */
 function cloneDefinition(definition) {
     return {
         ...definition,
@@ -6,6 +10,10 @@ function cloneDefinition(definition) {
     };
 }
 
+/**
+ * Validates all required fields and invariants of an enemy archetype definition
+ * and returns a normalized object with defaults applied.
+ */
 function validateDefinition(definition) {
     if (!definition || typeof definition !== "object") {
         throw new TypeError("Enemy definition must be an object.");
@@ -105,7 +113,13 @@ function validateDefinition(definition) {
     return validated;
 }
 
+/**
+ * Registry of validated enemy archetype definitions indexed by archetype ID.
+ */
 export class EnemyArchetypeRegistry {
+    /**
+     * @param {Array<object>} [definitions=[]] - Initial archetype definitions to register.
+     */
     constructor(definitions = []) {
         if (!Array.isArray(definitions)) {
             throw new TypeError("Enemy definitions must be an array.");
@@ -118,6 +132,12 @@ export class EnemyArchetypeRegistry {
         }
     }
 
+    /**
+     * Validates and registers a new enemy archetype definition.
+     *
+     * @param {object} definition - Archetype specification.
+     * @returns {EnemyArchetypeRegistry} `this` for chaining.
+     */
     register(definition) {
         const validated = validateDefinition(definition);
 
@@ -132,24 +152,52 @@ export class EnemyArchetypeRegistry {
         return this;
     }
 
+    /**
+     * Checks whether an archetype is registered under `id`.
+     *
+     * @param {string} id - Archetype ID.
+     * @returns {boolean}
+     */
     has(id) {
         return this.definitions.has(id);
     }
 
+    /**
+     * Returns a cloned definition for `id`, or `undefined` if not found.
+     *
+     * @param {string} id - Archetype ID.
+     * @returns {object|undefined}
+     */
     get(id) {
         const definition = this.definitions.get(id);
 
         return definition ? cloneDefinition(definition) : undefined;
     }
 
+    /**
+     * Returns cloned copies of all registered enemy archetype definitions.
+     *
+     * @returns {Array<object>}
+     */
     getAll() {
         return [...this.definitions.values()].map(cloneDefinition);
     }
 
+    /**
+     * Removes an archetype definition by ID.
+     *
+     * @param {string} id - Archetype ID.
+     * @returns {boolean} True if an entry was removed.
+     */
     unregister(id) {
         return this.definitions.delete(id);
     }
 
+    /**
+     * Number of registered enemy archetypes.
+     *
+     * @returns {number}
+     */
     get size() {
         return this.definitions.size;
     }

@@ -1,8 +1,13 @@
+/**
+ * Immutable catalog of terrain definitions keyed by terrain ID, validating
+ * movement and vision properties upon registration.
+ */
 export class TerrainRegistry {
     constructor() {
         this.terrains = new Map();
     }
 
+    /** Validates, clones, deeply freezes, and registers a terrain definition. */
     register(definition) {
         this.validate(definition);
 
@@ -17,18 +22,22 @@ export class TerrainRegistry {
         return this.terrains.get(definition.id);
     }
 
+    /** Returns the frozen terrain definition for `id`, or undefined if unregistered. */
     get(id) {
         return this.terrains.get(id);
     }
 
+    /** Returns true if a terrain with `id` is registered. */
     has(id) {
         return this.terrains.has(id);
     }
 
+    /** Returns an array of all registered terrain definitions. */
     getAll() {
         return [...this.terrains.values()];
     }
 
+    /** Validates required terrain fields, movement constraints, vision opacity, and tags. */
     validate(definition) {
         if (!definition || typeof definition !== "object") {
             throw new TypeError("Terrain definition must be an object.");
@@ -112,6 +121,7 @@ export class TerrainRegistry {
         }
     }
 
+    /** Recursively freezes an object graph to prevent runtime mutation of registry data. */
     deepFreeze(object) {
         Object.freeze(object);
 

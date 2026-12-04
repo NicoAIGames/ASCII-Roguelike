@@ -1,9 +1,14 @@
 import { PositionComponent } from "../components/positionComponent.js";
 
+/** Formats 3D tile coordinates into a Map lookup key. */
 function positionKey(x, y, z) {
     return `${x},${y},${z}`;
 }
 
+/**
+ * Maintains bidirectional lookup maps between entities and their grid coordinates
+ * on a `GridWorld` for fast spatial queries.
+ */
 export class SpatialIndex {
     constructor(world) {
         if (!world || typeof world.isInBounds !== "function") {
@@ -16,6 +21,7 @@ export class SpatialIndex {
         this.entityById = new Map();
     }
 
+    /** Registers `entity` at its `PositionComponent` coordinates. */
     addEntity(entity) {
         if (!entity || !Number.isInteger(entity.id)) {
             throw new TypeError("A valid entity is required.");
@@ -52,6 +58,7 @@ export class SpatialIndex {
         return true;
     }
 
+    /** Moves an indexed entity to `(x, y, z)` and synchronizes its `PositionComponent`. */
     moveEntity(entityId, x, y, z = 0) {
         this.validatePosition(x, y, z);
 
@@ -96,6 +103,7 @@ export class SpatialIndex {
         return true;
     }
 
+    /** Removes `entityId` from all spatial lookup structures; returns false if absent. */
     removeEntity(entityId) {
         const position = this.positionByEntity.get(entityId);
         if (!position) return false;
@@ -115,6 +123,7 @@ export class SpatialIndex {
         return true;
     }
 
+    /** Returns an array of entity IDs currently occupying `(x, y, z)`. */
     getEntitiesAt(x, y, z = 0) {
         if (!this.world.isInBounds(x, y, z)) return [];
 
@@ -122,15 +131,18 @@ export class SpatialIndex {
         return ids ? [...ids] : [];
     }
 
+    /** Returns a cloned `{ x, y, z }` position for `entityId`, or null if unindexed. */
     getPosition(entityId) {
         const position = this.positionByEntity.get(entityId);
         return position ? { ...position } : null;
     }
 
+    /** Returns all entities currently registered in this spatial index. */
     getAllEntities() {
         return [...this.entityById.values()];
     }
 
+    /** Returns all active indexed entities possessing every component in `ComponentTypes`. */
     getEntitiesWith(...ComponentTypes) {
         const results = [];
 
@@ -149,6 +161,7 @@ export class SpatialIndex {
         return results;
     }
 
+    /** Returns IDs of entities within Euclidean `radius` of `(x, y)` on plane `z`. */
     getEntitiesInRadius(x, y, radius, z = 0) {
         if (
             typeof radius !== "number" ||
@@ -174,6 +187,7 @@ export class SpatialIndex {
         return results;
     }
 
+    /** Throws `RangeError` if `(x, y, z)` falls outside the associated `GridWorld`. */
     validatePosition(x, y, z) {
         if (!this.world.isInBounds(x, y, z)) {
             throw new RangeError("Entity position is outside the world.");

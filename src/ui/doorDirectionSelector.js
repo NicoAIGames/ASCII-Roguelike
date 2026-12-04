@@ -1,3 +1,7 @@
+/**
+ * World-space 3×3 compass overlay rendered around the player tile to prompt
+ * directional key selection when opening or closing a door.
+ */
 export class DoorDirectionSelector {
     constructor(element, { onCancel, translator = null } = {}) {
         if (!element) {
@@ -28,6 +32,7 @@ export class DoorDirectionSelector {
         this.close();
     }
 
+    /** Constructs the 3×3 directional indicator grid with a hollow center cell. */
     build() {
         this.element.replaceChildren();
         this.element.className = "door-direction-selector";
@@ -76,6 +81,7 @@ export class DoorDirectionSelector {
         }
     }
 
+    /** Displays the directional selector configured for `"open_door"` or `"close_door"`. */
     open(action) {
         if (action !== "open_door" && action !== "close_door") {
             throw new TypeError("Invalid door direction action.");
@@ -103,12 +109,14 @@ export class DoorDirectionSelector {
         this.element.hidden = false;
     }
 
+    /** Hides the directional selector and resets its active state. */
     close() {
         this.active = false;
         this.action = null;
         this.element.hidden = true;
     }
 
+    /** Closes the selector and notifies the `onCancel` callback if it was active. */
     cancel() {
         if (!this.active) return;
 
@@ -116,6 +124,7 @@ export class DoorDirectionSelector {
         this.onCancel?.();
     }
 
+    /** Positions the selector centered on `(screenX, screenY)`, clamped to viewport margins. */
     updatePosition(screenX, screenY, viewportWidth, viewportHeight) {
         if (!this.active) return;
 

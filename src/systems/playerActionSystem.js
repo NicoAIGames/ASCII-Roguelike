@@ -1,4 +1,12 @@
+/**
+ * Registry and dispatcher for named player actions, validating inputs and
+ * enforcing that handlers return standardized timing/outcome payloads.
+ */
 export class PlayerActionSystem {
+    /**
+     * @param {object} options
+     * @param {object} options.entityManager - Entity manager used to look up acting entities.
+     */
     constructor({ entityManager }) {
         if (!entityManager) {
             throw new TypeError(
@@ -10,6 +18,13 @@ export class PlayerActionSystem {
         this.actions = new Map();
     }
 
+    /**
+     * Registers a named action handler function.
+     *
+     * @param {string} actionId - Unique action identifier.
+     * @param {Function} handler - Callback receiving `{ entity, entityManager, parameters }`.
+     * @returns {PlayerActionSystem} `this` for chaining.
+     */
     registerAction(actionId, handler) {
         if (typeof actionId !== "string" || !actionId.trim()) {
             throw new TypeError("Action ID must be a non-empty string.");
@@ -28,14 +43,36 @@ export class PlayerActionSystem {
         return this;
     }
 
+    /**
+     * Removes a registered action handler by ID.
+     *
+     * @param {string} actionId - Action identifier.
+     * @returns {boolean} True if an action was removed.
+     */
     unregisterAction(actionId) {
         return this.actions.delete(actionId);
     }
 
+    /**
+     * Checks whether an action handler is registered under `actionId`.
+     *
+     * @param {string} actionId - Action identifier.
+     * @returns {boolean}
+     */
     hasAction(actionId) {
         return this.actions.has(actionId);
     }
 
+    /**
+     * Validates inputs and invokes the registered handler for `actionId` on
+     * `entityId`, normalizing `executionDelay` (default 0) and attaching `actionId`
+     * and `entityId` to the returned result.
+     *
+     * @param {number} entityId - Acting entity ID.
+     * @param {string} actionId - Registered action identifier.
+     * @param {object} [parameters={}] - Plain object of action parameters.
+     * @returns {object} Standardized action result payload.
+     */
     execute(entityId, actionId, parameters = {}) {
         const failure = (reason) => ({
             success: false,
@@ -76,6 +113,8 @@ export class PlayerActionSystem {
             parameters,
         });
 
+        // Enforce handler contract so downstream timing resolvers always receive
+        // valid boolean success and non-negative numeric cost/delay fields.
         if (
             !result ||
             typeof result !== "object" ||

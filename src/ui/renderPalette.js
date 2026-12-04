@@ -1,3 +1,4 @@
+/** Foreground colors per terrain ID for active line-of-sight and fog-of-war memory. */
 export const TERRAIN_COLORS = Object.freeze({
     wall: Object.freeze({
         visible: "#888888",
@@ -25,12 +26,15 @@ export const TERRAIN_COLORS = Object.freeze({
     }),
 });
 
+/** Fallback colors used when a terrain ID has no explicit entry in `TERRAIN_COLORS`. */
 export const DEFAULT_TERRAIN_COLOR = Object.freeze({
     visible: "#bbbbbb",
     explored: "#494949",
 });
 
+/** Render color for the player `@` glyph. */
 export const PLAYER_COLOR = "#ffffff";
+/** Fallback render color for enemies without a custom archetype color. */
 export const DEFAULT_ENEMY_COLOR = "#e05a47";
 
 /**
