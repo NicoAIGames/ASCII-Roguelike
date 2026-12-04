@@ -1,3 +1,5 @@
+import { PLAYER_COLOR, getTerrainRenderColor } from "./renderPalette.js";
+
 export class MinimapRenderer {
     constructor(canvas) {
         if (!canvas) {
@@ -12,33 +14,6 @@ export class MinimapRenderer {
         }
 
         this.padding = 8;
-
-        this.terrainColors = {
-            wall: {
-                visible: "#888888",
-                explored: "#393939",
-            },
-            floor: {
-                visible: "#bbbbbb",
-                explored: "#494949",
-            },
-            door: {
-                visible: "#d6a64b",
-                explored: "#66532e",
-            },
-            open_door: {
-                visible: "#a88a55",
-                explored: "#55472f",
-            },
-            stairs_up: {
-                visible: "#75baff",
-                explored: "#40536a",
-            },
-            stairs_down: {
-                visible: "#75baff",
-                explored: "#40536a",
-            },
-        };
     }
 
     render(world, player, visibleTiles, exploredTiles, viewport = null) {
@@ -94,23 +69,16 @@ export class MinimapRenderer {
                     continue;
                 }
 
-                const tile = world.getTile(x, y, z);
+                const terrainId =
+                    typeof world.getTerrain === "function"
+                        ? world.getTerrain(x, y, z)
+                        : world.getTile(x, y, z)?.terrainId;
 
-                if (!tile) {
+                if (!terrainId) {
                     continue;
                 }
 
-                const colors = this.terrainColors[tile.terrainId];
-
-                const color = colors
-                    ? visible
-                        ? colors.visible
-                        : colors.explored
-                    : visible
-                      ? "#bbbbbb"
-                      : "#494949";
-
-                ctx.fillStyle = color;
+                ctx.fillStyle = getTerrainRenderColor(terrainId, visible);
 
                 ctx.fillRect(
                     offsetX + x * tileSize,

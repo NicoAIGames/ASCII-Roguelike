@@ -127,6 +127,28 @@ export class SpatialIndex {
         return position ? { ...position } : null;
     }
 
+    getAllEntities() {
+        return [...this.entityById.values()];
+    }
+
+    getEntitiesWith(...ComponentTypes) {
+        const results = [];
+
+        for (const entity of this.entityById.values()) {
+            if (!entity.active) continue;
+
+            if (
+                ComponentTypes.every((ComponentType) =>
+                    entity.hasComponent(ComponentType),
+                )
+            ) {
+                results.push(entity);
+            }
+        }
+
+        return results;
+    }
+
     getEntitiesInRadius(x, y, radius, z = 0) {
         if (
             typeof radius !== "number" ||

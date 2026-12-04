@@ -182,10 +182,15 @@ export class DoorSystem {
             };
         }
 
+        const terrainId =
+            typeof this.world.getTerrain === "function"
+                ? this.world.getTerrain(x, y, position.z)
+                : this.world.getTile(x, y, position.z)?.terrainId;
+
         return {
             success: true,
             position,
-            target: this.world.getTile(x, y, position.z),
+            target: { terrainId },
         };
     }
 }

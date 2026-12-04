@@ -1,212 +1,36 @@
 import { Component } from "../ecs/component.js";
-import {
-    requireFiniteNumber,
-    requireNonEmptyString,
-    requireNonNegative,
-    requirePositive,
-} from "./validation.js";
+import { ProcessStore } from "../processes/processStore.js";
 
-const STACKING_MODES = [
-    "independent",
-    "intensity",
-    "duration",
-    "strongest",
-    "refresh",
-];
-
-function clone(value) {
-    return structuredClone(value);
-}
-
-function mergeDuration(current, incoming) {
-    // null means the process has no time-based expiration.
-    if (current === null || incoming === null) return null;
-    return Math.max(current, incoming);
-}
-
+/**
+ * Attaches active ongoing processes to an entity.
+ */
 export class ProcessContainerComponent extends Component {
     constructor() {
         super();
-        this.processes = [];
-        this.nextProcessId = 1;
+        this.store = new ProcessStore();
     }
 
-    addProcess({
-        type,
-        stackingMode = "independent",
-        intensity = 1,
-        duration = null,
-        source = null,
-        parameters = {},
-        updateInterval = null,
-        nextUpdateTime = null,
-    }) {
-        requireNonEmptyString(type, "process.type");
-
-        if (!STACKING_MODES.includes(stackingMode)) {
-            throw new TypeError(
-                `Invalid process stacking mode: ${stackingMode}`,
-            );
-        }
-
-        requireNonNegative(intensity, "process.intensity");
-
-        if (duration !== null) {
-            requireNonNegative(duration, "process.duration");
-        }
-
-        if (updateInterval !== null) {
-            requirePositive(updateInterval, "process.updateInterval");
-        }
-
-        if (nextUpdateTime !== null) {
-            requireNonNegative(nextUpdateTime, "process.nextUpdateTime");
-        }
-
-        if (
-            parameters === null ||
-            typeof parameters !== "object" ||
-            Array.isArray(parameters)
-        ) {
-            throw new TypeError("Process parameters must be an object.");
-        }
-
-        const incoming = {
-            id: `process-${this.nextProcessId++}`,
-            type,
-            stackingMode,
-            intensity,
-            duration,
-            sources: source === null ? [] : [clone(source)],
-            parameters: clone(parameters),
-            updateInterval,
-            nextUpdateTime,
-        };
-
-        const existing = this.processes.filter(
-            (process) =>
-                process.type === type && process.stackingMode === stackingMode,
-        );
-
-        if (stackingMode === "independent" || existing.length === 0) {
-            this.processes.push(incoming);
-            return incoming;
-        }
-
-        // These stacking modes operate on the first matching process.
-        const current = existing[0];
-
-        switch (stackingMode) {
-            case "intensity":
-                current.intensity += intensity;
-                current.duration = mergeDuration(current.duration, duration);
-                current.sources.push(...incoming.sources);
-                break;
-
-            case "duration":
-                if (current.duration === null || duration === null) {
-                    current.duration = null;
-                } else {
-                    current.duration += duration;
-                }
-                current.sources.push(...incoming.sources);
-                break;
-
-            case "strongest":
-                if (intensity > current.intensity) {
-                    current.intensity = intensity;
-                    current.parameters = incoming.parameters;
-                    current.sources = incoming.sources;
-                }
-                current.duration = mergeDuration(current.duration, duration);
-                break;
-
-            case "refresh":
-                current.intensity = Math.max(current.intensity, intensity);
-                current.duration = mergeDuration(current.duration, duration);
-                current.sources.push(...incoming.sources);
-                break;
-        }
-
-        return current;
+    addProcess(options) {
+        return this.store.addProcess(options);
     }
 
     getProcesses(type = null) {
-        const processes =
-            type === null
-                ? this.processes
-                : this.processes.filter((process) => process.type === type);
-
-        return clone(processes);
+        return this.store.getProcesses(type);
     }
 
     getProcess(id) {
-        const process = this.processes.find((item) => item.id === id);
-        return process ? clone(process) : null;
+        return this.store.getProcess(id);
     }
 
     updateProcess(id, changes) {
-        const process = this.processes.find((item) => item.id === id);
-
-        if (!process) return false;
-
-        if (changes.intensity !== undefined) {
-            requireNonNegative(changes.intensity, "intensity");
-            process.intensity = changes.intensity;
-        }
-
-        if (changes.duration !== undefined) {
-            if (changes.duration !== null) {
-                requireNonNegative(changes.duration, "duration");
-            }
-            process.duration = changes.duration;
-        }
-
-        if (changes.parameters !== undefined) {
-            if (
-                changes.parameters === null ||
-                typeof changes.parameters !== "object" ||
-                Array.isArray(changes.parameters)
-            ) {
-                throw new TypeError("Process parameters must be an object.");
-            }
-            process.parameters = clone(changes.parameters);
-        }
-
-        if (changes.updateInterval !== undefined) {
-            if (changes.updateInterval !== null) {
-                requirePositive(changes.updateInterval, "updateInterval");
-            }
-            process.updateInterval = changes.updateInterval;
-        }
-
-        if (changes.nextUpdateTime !== undefined) {
-            if (changes.nextUpdateTime !== null) {
-                requireNonNegative(changes.nextUpdateTime, "nextUpdateTime");
-            }
-            process.nextUpdateTime = changes.nextUpdateTime;
-        }
-
-        return true;
+        return this.store.updateProcess(id, changes);
     }
 
     removeProcess(id) {
-        const index = this.processes.findIndex((item) => item.id === id);
-
-        if (index === -1) return false;
-
-        this.processes.splice(index, 1);
-        return true;
+        return this.store.removeProcess(id);
     }
 
     clearProcesses(type = null) {
-        if (type === null) {
-            this.processes = [];
-            return;
-        }
-
-        this.processes = this.processes.filter(
-            (process) => process.type !== type,
-        );
+        return this.store.clearProcesses(type);
     }
 }

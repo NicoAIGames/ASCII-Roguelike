@@ -24,6 +24,7 @@ export class EnemyAISystem {
         terrainRegistry,
         archetypeRegistry,
         perceptionRange = 8,
+        maxSearchDistance = 32,
     }) {
         if (
             !entityManager ||
@@ -55,6 +56,7 @@ export class EnemyAISystem {
         this.terrainRegistry = terrainRegistry;
         this.archetypeRegistry = archetypeRegistry;
         this.perceptionRange = perceptionRange;
+        this.maxSearchDistance = maxSearchDistance;
 
         // Stores the last position at which each enemy saw the player.
         this.lastKnownPlayerPositions = new Map();
@@ -171,13 +173,20 @@ export class EnemyAISystem {
             const dx = nextStep.x - enemyPosition.x;
             const dy = nextStep.y - enemyPosition.y;
 
-            const nextTile = this.spatialIndex.world.getTile(
-                nextStep.x,
-                nextStep.y,
-                enemyPosition.z,
-            );
+            const nextTerrain =
+                typeof this.spatialIndex.world.getTerrain === "function"
+                    ? this.spatialIndex.world.getTerrain(
+                          nextStep.x,
+                          nextStep.y,
+                          enemyPosition.z,
+                      )
+                    : this.spatialIndex.world.getTile(
+                          nextStep.x,
+                          nextStep.y,
+                          enemyPosition.z,
+                      )?.terrainId;
 
-            if (nextTile.terrainId === this.doorSystem.closedDoorTerrain) {
+            if (nextTerrain === this.doorSystem.closedDoorTerrain) {
                 const doorResult = this.doorSystem.openDoor(enemy.id, dx, dy);
 
                 results.push({
@@ -214,6 +223,7 @@ export class EnemyAISystem {
             {
                 x: start.x,
                 y: start.y,
+                distance: 0,
                 firstStep: null,
             },
         ];
@@ -225,6 +235,10 @@ export class EnemyAISystem {
 
             if (key(current.x, current.y) === targetKey) {
                 return current.firstStep;
+            }
+
+            if (current.distance >= this.maxSearchDistance) {
+                continue;
             }
 
             for (const direction of DIRECTIONS) {
@@ -267,6 +281,7 @@ export class EnemyAISystem {
                 queue.push({
                     x,
                     y,
+                    distance: current.distance + 1,
                     firstStep: current.firstStep ?? { x, y },
                 });
             }
@@ -280,14 +295,16 @@ export class EnemyAISystem {
 
         if (!world.isInBounds(x, y, z)) return false;
 
-        const tile = world.getTile(x, y, z);
+        const terrainId =
+            typeof world.getTerrain === "function"
+                ? world.getTerrain(x, y, z)
+                : world.getTile(x, y, z)?.terrainId;
 
-        const isClosedDoor =
-            tile.terrainId === this.doorSystem.closedDoorTerrain;
+        const isClosedDoor = terrainId === this.doorSystem.closedDoorTerrain;
 
         if (isClosedDoor && !allowClosedDoor) return false;
 
-        const terrain = this.terrainRegistry.get(tile.terrainId);
+        const terrain = this.terrainRegistry.get(terrainId);
 
         if (!terrain || (!terrain.movement.walkable && !isClosedDoor)) {
             return false;

@@ -4,6 +4,7 @@
         "name": "Cave Rat",
         "description": "A small, aggressive rodent adapted to life underground.",
         "glyph": "r",
+        "color": "#e05a47",
         "maxHealth": 6,
         "speed": 1.2,
         "damageDice": {
@@ -19,6 +20,7 @@
         "name": "Cave Bat",
         "description": "A restless bat that navigates dark underground passages.",
         "glyph": "b",
+        "color": "#c96bff",
         "maxHealth": 4,
         "speed": 1.5,
         "damageDice": {

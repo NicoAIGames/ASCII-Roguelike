@@ -35,7 +35,7 @@
                         </div>
 
                         <div id="health-display">
-                            <span id="health-label">HP</span>
+                            <span id="health-label" data-i18n="ui.hp">HP</span>
 
                             <div
                                 id="health-bar"
@@ -67,11 +67,11 @@
 
                     <div id="right-side-controls" class="ui-overlay">
                         <button id="settings-button" class="ui-interactive">
-                            Settings <span>F1</span>
+                            <span data-i18n="ui.settings">Settings</span> <span>F1</span>
                         </button>
 
                         <button id="action-log-button" class="ui-interactive">
-                            Action Log <span>L</span>
+                            <span data-i18n="ui.actionLog">Action Log</span> <span>L</span>
                         </button>
                     </div>
 
@@ -83,10 +83,11 @@
                         hidden
                     >
                         <header id="action-log-header">
-                            <h2>Action Log</h2>
+                            <h2 data-i18n="ui.actionLog">Action Log</h2>
                             <button
                                 id="close-action-log"
                                 aria-label="Return to gameplay"
+                                data-i18n="ui.back"
                             >
                                 Back
                             </button>
@@ -103,15 +104,15 @@
                         aria-labelledby="door-popup-title"
                         hidden
                     >
-                        <h2 id="door-popup-title">The door is closed.</h2>
+                        <h2 id="door-popup-title" data-i18n="ui.doorPopupTitle">The door is closed.</h2>
 
                         <div id="door-popup-options">
                             <button id="door-popup-open" type="button">
-                                Open <span>O</span>
+                                <span data-i18n="ui.doorOpen">Open</span> <span>O</span>
                             </button>
 
                             <button id="door-popup-kick" type="button">
-                                Kick <span>K</span>
+                                <span data-i18n="ui.doorKick">Kick</span> <span>K</span>
                             </button>
                         </div>
                     </section>

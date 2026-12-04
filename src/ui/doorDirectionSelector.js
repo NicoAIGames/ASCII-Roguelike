@@ -1,18 +1,14 @@
 export class DoorDirectionSelector {
-    constructor(element, { onSelect, onCancel } = {}) {
+    constructor(element, { onCancel, translator = null } = {}) {
         if (!element) {
             throw new TypeError(
                 "DoorDirectionSelector requires a display element.",
             );
         }
 
-        if (typeof onSelect !== "function") {
-            throw new TypeError("DoorDirectionSelector requires onSelect.");
-        }
-
         this.element = element;
-        this.onSelect = onSelect;
         this.onCancel = onCancel;
+        this.translator = translator;
 
         this.active = false;
         this.action = null;
@@ -88,11 +84,20 @@ export class DoorDirectionSelector {
         this.action = action;
         this.active = true;
 
-        this.element.setAttribute(
-            "aria-label",
+        const labelKey =
+            action === "open_door"
+                ? "ui.doorSelectOpen"
+                : "ui.doorSelectClose";
+        const fallbackLabel =
             action === "open_door"
                 ? "Choose direction to open a door"
-                : "Choose direction to close a door",
+                : "Choose direction to close a door";
+
+        this.element.setAttribute(
+            "aria-label",
+            this.translator
+                ? this.translator.t(labelKey)
+                : fallbackLabel,
         );
 
         this.element.hidden = false;

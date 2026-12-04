@@ -1,3 +1,9 @@
+import {
+    DEFAULT_ENEMY_COLOR,
+    PLAYER_COLOR,
+    getTerrainRenderColor,
+} from "./renderPalette.js";
+
 export class DungeonRenderer {
     constructor(canvas, glyphs) {
         this.canvas = canvas;
@@ -184,12 +190,13 @@ export class DungeonRenderer {
                     continue;
                 }
 
-                const tile = world.getTile(x, y);
-                const glyph = this.glyphs[tile.terrainId] ?? "?";
+                const terrainId =
+                    typeof world.getTerrain === "function"
+                        ? world.getTerrain(x, y)
+                        : world.getTile(x, y)?.terrainId;
+                const glyph = this.glyphs[terrainId] ?? "?";
 
-                ctx.fillStyle = visible
-                    ? this.getTerrainColor(tile.terrainId)
-                    : this.getExploredTerrainColor(tile.terrainId);
+                ctx.fillStyle = getTerrainRenderColor(terrainId, visible);
 
                 ctx.fillText(
                     glyph,
@@ -217,7 +224,7 @@ export class DungeonRenderer {
                 continue;
             }
 
-            ctx.fillStyle = "#d5d5d5";
+            ctx.fillStyle = enemy.color ?? DEFAULT_ENEMY_COLOR;
 
             ctx.fillText(
                 enemy.glyph,
@@ -227,7 +234,7 @@ export class DungeonRenderer {
         }
 
         // Draw the player last.
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = PLAYER_COLOR;
 
         ctx.fillText(
             "@",
@@ -237,29 +244,11 @@ export class DungeonRenderer {
     }
 
     getTerrainColor(terrainId) {
-        const colors = {
-            wall: "#888888",
-            floor: "#bbbbbb",
-            door: "#d6a64b",
-            open_door: "#a88a55",
-            stairs_up: "#75baff",
-            stairs_down: "#75baff",
-        };
-
-        return colors[terrainId] ?? "#bbbbbb";
+        return getTerrainRenderColor(terrainId, true);
     }
 
     getExploredTerrainColor(terrainId) {
-        const colors = {
-            wall: "#393939",
-            floor: "#494949",
-            door: "#66532e",
-            open_door: "#55472f",
-            stairs_up: "#40536a",
-            stairs_down: "#40536a",
-        };
-
-        return colors[terrainId] ?? "#494949";
+        return getTerrainRenderColor(terrainId, false);
     }
 
     destroy() {

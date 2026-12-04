@@ -1,5 +1,5 @@
 export class ActionLogPanel {
-    constructor({ panel, entriesElement, actionLog }) {
+    constructor({ panel, entriesElement, actionLog, translator = null }) {
         if (!panel || !entriesElement || !actionLog) {
             throw new TypeError(
                 "ActionLogPanel requires a panel, entries element, and ActionLog.",
@@ -9,7 +9,12 @@ export class ActionLogPanel {
         this.panel = panel;
         this.entriesElement = entriesElement;
         this.actionLog = actionLog;
+        this.translator = translator;
         this.isOpen = false;
+    }
+
+    t(key, params = {}, fallback = key) {
+        return this.translator ? this.translator.t(key, params) : fallback;
     }
 
     open() {
@@ -40,7 +45,11 @@ export class ActionLogPanel {
 
         if (entries.length === 0) {
             const emptyMessage = document.createElement("div");
-            emptyMessage.textContent = "No events recorded yet.";
+            emptyMessage.textContent = this.t(
+                "ui.noEvents",
+                {},
+                "No events recorded yet.",
+            );
             emptyMessage.className = "action-log-message";
             this.entriesElement.appendChild(emptyMessage);
             return;
@@ -73,10 +82,13 @@ export class ActionLogPanel {
 
             const worldTime = document.createElement("div");
             worldTime.className = "action-log-world-time";
-            worldTime.textContent =
+            worldTime.textContent = this.t(
+                "ui.worldTime",
+                { time: entry.worldTime === null ? "—" : entry.worldTime },
                 entry.worldTime === null
                     ? "World time: —"
-                    : `World time: ${entry.worldTime}`;
+                    : `World time: ${entry.worldTime}`,
+            );
 
             row.append(realTime, message, worldTime);
             this.entriesElement.appendChild(row);

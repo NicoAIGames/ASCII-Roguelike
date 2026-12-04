@@ -16,6 +16,7 @@ function validateDefinition(definition) {
         name,
         description = "",
         glyph,
+        color,
         maxHealth,
         speed,
         damageDice,
@@ -37,6 +38,13 @@ function validateDefinition(definition) {
 
     if (typeof glyph !== "string" || glyph.length !== 1) {
         throw new TypeError("Enemy glyph must be exactly one character.");
+    }
+
+    if (
+        color !== undefined &&
+        (typeof color !== "string" || !color.trim())
+    ) {
+        throw new TypeError("Enemy color must be a non-empty string.");
     }
 
     if (!Number.isFinite(maxHealth) || maxHealth <= 0) {
@@ -78,7 +86,7 @@ function validateDefinition(definition) {
         );
     }
 
-    return {
+    const validated = {
         id,
         name,
         description,
@@ -89,6 +97,12 @@ function validateDefinition(definition) {
         behaviorId,
         tags: [...tags],
     };
+
+    if (color !== undefined) {
+        validated.color = color;
+    }
+
+    return validated;
 }
 
 export class EnemyArchetypeRegistry {
