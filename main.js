@@ -1,3 +1,7 @@
+/**
+ * Application entry point: loads data definitions, wires UI overlays,
+ * initializes the `GameSession`, and connects keyboard/touch input.
+ */
 import { DUNGEON_GLYPHS } from "./src/world/dungeonGenerator.js";
 import { DungeonRenderer } from "./src/ui/dungeonRenderer.js";
 import { MinimapRenderer } from "./src/ui/minimapRenderer.js";
@@ -8,7 +12,7 @@ import { GameSession } from "./src/app/gameSession.js";
 import { ScreenController } from "./src/app/screenController.js";
 import { attachGameInput } from "./src/app/inputController.js";
 
-/** Collects all DOM elements required by the renderers and `ScreenController`. */
+/** Collects all required DOM elements used by the game canvas and UI layers. */
 function collectElements() {
     return {
         canvas: document.getElementById("game-canvas"),
@@ -32,10 +36,25 @@ function collectElements() {
         doorCollisionPopup: document.getElementById("door-collision-popup"),
         doorPopupOpenButton: document.getElementById("door-popup-open"),
         doorPopupKickButton: document.getElementById("door-popup-kick"),
+        mobileControlsElement: document.getElementById("mobile-controls"),
+        mobileDpadElement: document.getElementById("mobile-dpad"),
+        mobileContextActionsElement: document.getElementById(
+            "mobile-context-actions",
+        ),
+        mobileOpenDoorButton: document.getElementById("mobile-open-door-btn"),
+        mobileCloseDoorButton: document.getElementById("mobile-close-door-btn"),
+        mobileDescendButton: document.getElementById("mobile-descend-btn"),
+        mobileAscendButton: document.getElementById("mobile-ascend-btn"),
+        mobileMenuButton: document.getElementById("mobile-menu-button"),
+        mobileMenuPanelElement: document.getElementById("mobile-menu-panel"),
+        mobileMenuContentElement: document.getElementById(
+            "mobile-menu-content",
+        ),
+        closeMobileMenuButton: document.getElementById("close-mobile-menu"),
     };
 }
 
-/** Bootstraps configuration, localization, data registries, renderers, session, and input. */
+/** Bootstraps registries, world state, renderers, and input listeners. */
 async function initializeGame() {
     const elements = collectElements();
     const settings = new GameSettings();
@@ -74,7 +93,6 @@ async function initializeGame() {
         render();
     };
 
-    /** Pulls a fresh render snapshot and redraws HUD, main canvas, overlays, and minimap. */
     function render() {
         const snapshot = session.getRenderSnapshot();
 
@@ -96,15 +114,22 @@ async function initializeGame() {
             snapshot.playerPosition,
         );
 
-        minimapRenderer.render(
-            snapshot.world,
-            snapshot.playerPosition,
-            snapshot.visibleTiles,
-            snapshot.exploredTiles,
-            renderer.getViewportBounds(),
+        screenController.updateMobileControls(
+            session.getAvailableContextActions(),
         );
+
+        if (screenController.shouldRenderMinimap()) {
+            minimapRenderer.render(
+                snapshot.world,
+                snapshot.playerPosition,
+                snapshot.visibleTiles,
+                snapshot.exploredTiles,
+                renderer.getViewportBounds(),
+            );
+        }
     }
 
+    screenController.connectSession({ session, onRender: render });
     renderer.onResize = render;
 
     attachGameInput({

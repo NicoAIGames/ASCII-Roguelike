@@ -1,18 +1,23 @@
 <!doctype html>
+<!-- Main game shell: full-viewport dungeon canvas + layered world/screen UI overlays. -->
 <html lang="en">
     <head>
         <meta charset="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+        />
+        <meta name="theme-color" content="#080808" />
+        <meta name="mobile-web-app-capable" content="yes" />
         <title>Traditional Roguelike</title>
         <link rel="stylesheet" href="./style.css" />
     </head>
     <body>
         <main id="game">
-            <!-- Primary ASCII dungeon viewport -->
             <canvas id="game-canvas"></canvas>
 
             <div id="game-ui">
-                <!-- World-space overlays positioned relative to tile coordinates -->
+                <!-- World-space overlays (anchored to dungeon tile coordinates). -->
                 <div
                     id="world-overlays"
                     class="ui-layer"
@@ -25,7 +30,7 @@
                     ></div>
                 </div>
 
-                <!-- Screen-space HUD, panels, and modal dialogs -->
+                <!-- Screen-space overlays (HUD, logs, minimap, touch controls, menus). -->
                 <div
                     id="screen-overlays"
                     class="ui-layer"
@@ -78,7 +83,92 @@
                         </button>
                     </div>
 
-                    <!-- Full-screen scrollable action log modal -->
+                    <!-- Mobile bottom-left controls: contextual actions + 8-way D-pad. -->
+                    <div
+                        id="mobile-controls"
+                        class="ui-overlay ui-interactive"
+                        aria-label="Touch controls"
+                        hidden
+                    >
+                        <div id="mobile-context-actions" hidden>
+                            <button
+                                id="mobile-open-door-btn"
+                                class="mobile-action-btn"
+                                type="button"
+                                data-i18n="ui.openDoorBtn"
+                                hidden
+                            >
+                                Open
+                            </button>
+                            <button
+                                id="mobile-close-door-btn"
+                                class="mobile-action-btn"
+                                type="button"
+                                data-i18n="ui.closeDoorBtn"
+                                hidden
+                            >
+                                Close
+                            </button>
+                            <button
+                                id="mobile-descend-btn"
+                                class="mobile-action-btn"
+                                type="button"
+                                data-i18n="ui.descendBtn"
+                                hidden
+                            >
+                                Down &gt;
+                            </button>
+                            <button
+                                id="mobile-ascend-btn"
+                                class="mobile-action-btn"
+                                type="button"
+                                data-i18n="ui.ascendBtn"
+                                hidden
+                            >
+                                Up &lt;
+                            </button>
+                        </div>
+
+                        <div
+                            id="mobile-dpad"
+                            role="group"
+                            aria-label="8-way directional pad"
+                        ></div>
+                    </div>
+
+                    <!-- Mobile bottom-right single Menu trigger (replaces right-side buttons). -->
+                    <button
+                        id="mobile-menu-button"
+                        class="ui-overlay ui-interactive"
+                        type="button"
+                        data-i18n="ui.menu"
+                        hidden
+                    >
+                        Menu
+                    </button>
+
+                    <!-- Mobile scrollable extra menu overlay (Dev Settings first, plus all menus). -->
+                    <section
+                        id="mobile-menu-panel"
+                        class="ui-overlay ui-interactive"
+                        aria-label="Mobile menu"
+                        aria-hidden="true"
+                        hidden
+                    >
+                        <header id="mobile-menu-header">
+                            <h2 data-i18n="ui.menu">Menu</h2>
+                            <button
+                                id="close-mobile-menu"
+                                type="button"
+                                data-i18n="ui.back"
+                            >
+                                Back
+                            </button>
+                        </header>
+
+                        <div id="mobile-menu-content"></div>
+                    </section>
+
                     <section
                         id="action-log-panel"
                         class="ui-overlay ui-interactive"
@@ -100,7 +190,6 @@
                         <div id="action-log-entries"></div>
                     </section>
 
-                    <!-- Modal prompt shown when bumping into a closed door -->
                     <section
                         id="door-collision-popup"
                         class="ui-overlay ui-interactive"
@@ -124,7 +213,6 @@
                 </div>
             </div>
 
-            <!-- Off-screen status element updated on log/error events -->
             <div id="status" hidden></div>
         </main>
 

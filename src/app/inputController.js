@@ -109,7 +109,14 @@ export function attachGameInput({
             return;
         }
 
-        const action = keybindings.getActionForKey("actions", event.key);
+        const action = keybindings.getActionForEvent("actions", event);
+
+        if (action === "wait") {
+            event.preventDefault();
+            gameSession.waitTurn();
+            onRender();
+            return;
+        }
 
         if (action === "descend_stairs") {
             event.preventDefault();

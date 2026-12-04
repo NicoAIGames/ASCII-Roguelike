@@ -168,6 +168,12 @@ export class GameSession {
             },
         );
 
+        this.playerActionSystem.registerAction("wait", () => ({
+            success: true,
+            actionCost: 100,
+            executionDelay: 0,
+        }));
+
         this.playerActionSystem.registerAction(
             "move",
             ({ entity, parameters }) => {
@@ -306,6 +312,76 @@ export class GameSession {
     }
 
     /**
+     * Spends one turn waiting in place so enemy turns advance without moving.
+     *
+     * @returns {boolean} True when the turn was processed.
+     */
+    waitTurn() {
+        if (!this.isPlayerAlive()) return false;
+
+        const result = this.playerActionSystem.execute(this.player.id, "wait");
+        if (!result.success) return false;
+
+        this.log("log.wait", {}, { category: "movement" });
+        this.advanceEnemiesAndCheckDefeat();
+        return true;
+    }
+
+    /**
+     * Computes which contextual interactions (adjacent doors, standing stairs)
+     * are currently available around the player for touch/UI buttons.
+     */
+    getAvailableContextActions() {
+        const playerPosition = this.player.getComponent(PositionComponent);
+        const world = this.activeContext.spatialIndex.world;
+
+        const openDoorDirections = [];
+        const closeDoorDirections = [];
+
+        for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+                if (dx === 0 && dy === 0) continue;
+
+                const terrain = world.getTerrain(
+                    playerPosition.x + dx,
+                    playerPosition.y + dy,
+                    playerPosition.z,
+                );
+
+                if (terrain === "door") {
+                    openDoorDirections.push({ dx, dy });
+                } else if (terrain === "open_door") {
+                    closeDoorDirections.push({ dx, dy });
+                }
+            }
+        }
+
+        const downStairs = this.activeLevel.stairs.down;
+        const upStairs = this.activeLevel.stairs.up;
+
+        const canDescend =
+            Boolean(downStairs) &&
+            playerPosition.x === downStairs.x &&
+            playerPosition.y === downStairs.y &&
+            playerPosition.z === (downStairs.z ?? 0);
+
+        const canAscend =
+            Boolean(upStairs) &&
+            playerPosition.x === upStairs.x &&
+            playerPosition.y === upStairs.y &&
+            playerPosition.z === (upStairs.z ?? 0);
+
+        return {
+            canOpenDoor: openDoorDirections.length > 0,
+            canCloseDoor: closeDoorDirections.length > 0,
+            openDoorDirections,
+            closeDoorDirections,
+            canDescend,
+            canAscend,
+        };
+    }
+
+    /**
      * Executes `"open_door"` or `"close_door"` in direction `(dx, dy)` and
      * advances enemy turns on success.
      */
@@ -342,6 +418,76 @@ export class GameSession {
 
         this.advanceEnemiesAndCheckDefeat();
         return true;
+    }
+
+    /**
+     * Spends one turn waiting in place so enemy turns advance without moving.
+     *
+     * @returns {boolean} True when the turn was processed.
+     */
+    waitTurn() {
+        if (!this.isPlayerAlive()) return false;
+
+        const result = this.playerActionSystem.execute(this.player.id, "wait");
+        if (!result.success) return false;
+
+        this.log("log.wait", {}, { category: "movement" });
+        this.advanceEnemiesAndCheckDefeat();
+        return true;
+    }
+
+    /**
+     * Computes which contextual interactions (adjacent doors, standing stairs)
+     * are currently available around the player for touch/UI buttons.
+     */
+    getAvailableContextActions() {
+        const playerPosition = this.player.getComponent(PositionComponent);
+        const world = this.activeContext.spatialIndex.world;
+
+        const openDoorDirections = [];
+        const closeDoorDirections = [];
+
+        for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+                if (dx === 0 && dy === 0) continue;
+
+                const terrain = world.getTerrain(
+                    playerPosition.x + dx,
+                    playerPosition.y + dy,
+                    playerPosition.z,
+                );
+
+                if (terrain === "door") {
+                    openDoorDirections.push({ dx, dy });
+                } else if (terrain === "open_door") {
+                    closeDoorDirections.push({ dx, dy });
+                }
+            }
+        }
+
+        const downStairs = this.activeLevel.stairs.down;
+        const upStairs = this.activeLevel.stairs.up;
+
+        const canDescend =
+            Boolean(downStairs) &&
+            playerPosition.x === downStairs.x &&
+            playerPosition.y === downStairs.y &&
+            playerPosition.z === (downStairs.z ?? 0);
+
+        const canAscend =
+            Boolean(upStairs) &&
+            playerPosition.x === upStairs.x &&
+            playerPosition.y === upStairs.y &&
+            playerPosition.z === (upStairs.z ?? 0);
+
+        return {
+            canOpenDoor: openDoorDirections.length > 0,
+            canCloseDoor: closeDoorDirections.length > 0,
+            openDoorDirections,
+            closeDoorDirections,
+            canDescend,
+            canAscend,
+        };
     }
 
     /**
