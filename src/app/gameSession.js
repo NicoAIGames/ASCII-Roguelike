@@ -5,24 +5,31 @@ import { MovementComponent } from "../components/movementComponent.js";
 import { HealthComponent } from "../components/healthComponent.js";
 import { CombatStatsComponent } from "../components/combatStatsComponent.js";
 import { EnemyComponent } from "../components/enemyComponent.js";
+import { SpeedComponent } from "../components/speedComponent.js";
+import { ActionPointComponent } from "../components/actionPointComponent.js";
 import { PlayerActionSystem } from "../systems/playerActionSystem.js";
 import { EnemyFactory } from "../systems/enemyFactory.js";
+import { StatResolver } from "../systems/statResolver.js";
+import { ActionTimingResolver } from "../systems/actionTimingResolver.js";
+import { InteractionResolver } from "../systems/interactionResolver.js";
+import { MaterialRegistry } from "../materials/materialRegistry.js";
+import { ProcessDefinitionRegistry } from "../processes/processDefinitionRegistry.js";
+import { registerStandardProcessDefinitions } from "../processes/standardProcessDefinitions.js";
+import { SimulationClock } from "../temporal/simulationClock.js";
+import { TurnScheduler } from "../temporal/turnScheduler.js";
 import { createWorldSeed } from "../world/seededRandom.js";
 import { DungeonLevelManager } from "../world/dungeonLevelManager.js";
 import { createDungeonLevel } from "../world/dungeonLevelFactory.js";
 import { createFloorContext } from "./floorContextFactory.js";
 
-/** Default player sight radius in tiles. */
 export const PLAYER_VISION_RANGE = 8;
+export const BASE_TURN_TICKS = 100;
 
 /**
- * Owns live game state, floor management, and player/enemy turn actions.
+ * Owns live game state, world-time simulation clock, relative-speed turn
+ * scheduler, floor management, and player/enemy actions.
  */
 export class GameSession {
-    /**
-     * Initializes a new seeded run, generates floor 1, spawns the player in the
-     * starting room, and registers player turn actions.
-     */
     constructor({
         terrainRegistry,
         enemyArchetypeRegistry,
@@ -47,6 +54,20 @@ export class GameSession {
             this.entityManager,
             enemyArchetypeRegistry,
         );
+
+        this.simulationClock = new SimulationClock(0);
+        this.turnScheduler = new TurnScheduler();
+        this.statResolver = new StatResolver();
+        this.timingResolver = new ActionTimingResolver(
+            this.statResolver,
+            BASE_TURN_TICKS,
+            { integerTicks: true },
+        );
+
+        this.materialRegistry = new MaterialRegistry();
+        this.interactionResolver = new InteractionResolver(this.materialRegistry);
+        this.processDefinitionRegistry = new ProcessDefinitionRegistry();
+        registerStandardProcessDefinitions(this.processDefinitionRegistry);
 
         this.devState = {
             invulnerable: false,
@@ -81,6 +102,7 @@ export class GameSession {
         const firstLevel = this.dungeonLevelManager.activateLevel(1);
         const startingRoom = firstLevel.rooms[0];
 
+        // The player is one persistent entity shared across all dungeon floors.
         this.player = this.entityManager.createEntity("Player");
         this.player.addComponent(
             new PositionComponent(
@@ -90,6 +112,8 @@ export class GameSession {
         );
         this.player.addComponent(new MovementComponent({ modes: ["walk"] }));
         this.player.addComponent(new HealthComponent(20, 20));
+        this.player.addComponent(new SpeedComponent(1));
+        this.player.addComponent(new ActionPointComponent(100));
         this.player.addComponent(
             new CombatStatsComponent({
                 damageDice: { count: 1, sides: 4, bonus: 0 },
@@ -98,9 +122,13 @@ export class GameSession {
 
         firstLevel.spatialIndex.addEntity(this.player);
         firstLevel.context = this.buildFloorContext(firstLevel);
+        firstLevel.lastWorldTime = 0;
 
         this.activeLevel = firstLevel;
         this.activeContext = firstLevel.context;
+
+        this.turnScheduler.scheduleActor(this.player.id, 0);
+        this.scheduleFloorEnemies(firstLevel, 0);
 
         this.playerActionSystem = new PlayerActionSystem({
             entityManager: this.entityManager,
@@ -108,14 +136,25 @@ export class GameSession {
         this.registerPlayerActions();
     }
 
-    /** Translates a localization key using the session's `Translator`. */
+    /** Looks up a localized string using the configured translator. */
     t(key, params = {}) {
         return this.translator.t(key, params);
     }
 
-    /** Translates `key` and forwards the resulting message to the `onLog` callback. */
+    /** Logs a translated message tagged with the current simulation `worldTime`. */
     log(key, params = {}, options = {}) {
-        this.onLog?.(this.t(key, params), options);
+        this.onLog?.(this.t(key, params), {
+            worldTime: this.simulationClock.worldTime,
+            ...options,
+        });
+    }
+
+    /** Logs a raw error message at the current `worldTime`. */
+    logError(message) {
+        this.onLog?.(message, {
+            worldTime: this.simulationClock.worldTime,
+            category: "system",
+        });
     }
 
     /** Creates the floor-scoped gameplay systems for `level`. */
@@ -125,6 +164,8 @@ export class GameSession {
             entityManager: this.entityManager,
             terrainRegistry: this.terrainRegistry,
             enemyArchetypeRegistry: this.enemyArchetypeRegistry,
+            processDefinitionRegistry: this.processDefinitionRegistry,
+            interactionResolver: this.interactionResolver,
             player: this.player,
             isPlayerInvulnerable: () => this.devState.invulnerable,
             eventBus: this.eventBus,
@@ -132,7 +173,28 @@ export class GameSession {
         });
     }
 
-    /** Registers `"open_door"`, `"close_door"`, and `"move"` handlers on `PlayerActionSystem`. */
+    /** Registers all unscheduled active enemies on `level` at `startTime`. */
+    scheduleFloorEnemies(level, startTime = this.simulationClock.worldTime) {
+        for (const entity of level.spatialIndex.getEntitiesWith(
+            PositionComponent,
+            EnemyComponent,
+        )) {
+            if (!this.turnScheduler.hasActor(entity.id)) {
+                this.turnScheduler.scheduleActor(entity.id, startTime);
+            }
+        }
+    }
+
+    /** Initiative tie-breaker: higher effective `maximumAP` acts first on same tick. */
+    getTieBreakScore(entityId) {
+        const entity = this.entityManager.getEntity(entityId);
+        if (!entity || !entity.hasComponent(ActionPointComponent)) {
+            return 100;
+        }
+        return this.statResolver.getEffectiveStat(entity, "maximumAP");
+    }
+
+    /** Registers `"open_door"`, `"close_door"`, `"wait"`, and `"move"` handlers. */
     registerPlayerActions() {
         this.playerActionSystem.registerAction(
             "open_door",
@@ -252,21 +314,310 @@ export class GameSession {
         return this.player.getComponent(HealthComponent).isAlive;
     }
 
-    /** Runs one AI turn for all enemies on the active floor and logs player defeat. */
-    advanceEnemiesAndCheckDefeat() {
-        this.activeContext.enemyAISystem.takeTurns(this.player.id);
+    /** Returns true when the clock has reached the player's scheduled turn. */
+    isWaitingForPlayerInput() {
+        if (!this.isPlayerAlive()) return false;
 
-        if (!this.isPlayerAlive()) {
-            this.log("log.playerDefeated", {}, { category: "combat" });
+        const actor = this.turnScheduler.getActor(this.player.id);
+        return (
+            Boolean(actor) &&
+            !actor.pendingAction &&
+            actor.nextTurnTime === this.simulationClock.worldTime
+        );
+    }
+
+    /** Returns true if any active enemy on the current floor is visible to the player. */
+    hasVisibleEnemies() {
+        const playerPosition = this.player.getComponent(PositionComponent);
+        const enemies = this.activeContext.spatialIndex.getEntitiesWith(
+            PositionComponent,
+            EnemyComponent,
+        );
+
+        for (const enemy of enemies) {
+            const enemyPos = enemy.getComponent(PositionComponent);
+            if (
+                this.activeContext.perceptionSystem.canSee(
+                    playerPosition,
+                    enemyPos,
+                    PLAYER_VISION_RANGE,
+                )
+            ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Removes any enemies killed outside direct combat (e.g. fire/poison processes). */
+    cleanupDefeatedFloorEnemies() {
+        for (const enemy of this.activeContext.spatialIndex.getEntitiesWith(
+            PositionComponent,
+            EnemyComponent,
+        )) {
+            const health = enemy.getComponent(HealthComponent);
+            if (!health || health.isAlive) continue;
+
+            this.activeContext.spatialIndex.removeEntity(enemy.id);
+            this.entityManager.destroyEntity(enemy.id);
+            this.turnScheduler.removeActor(enemy.id);
         }
     }
 
     /**
-     * Executes a player movement or bump-attack step by `(dx, dy)` and
-     * advances enemy turns when the action succeeds.
+     * Executes and logs a single scheduled enemy turn, returning whether a
+     * visible/notable enemy action occurred (for adaptive wave speed) and the
+     * timing recovery cost.
      */
-    movePlayer(dx, dy) {
-        if (!this.isPlayerAlive()) return false;
+    processEnemyTurn(enemy, eventTime) {
+        if (
+            !enemy ||
+            !enemy.active ||
+            this.activeContext.spatialIndex.getPosition(enemy.id) === null
+        ) {
+            this.turnScheduler.removeActor(enemy?.id);
+            return { notable: false };
+        }
+
+        const aiResult = this.activeContext.enemyAISystem.takeTurn(
+            enemy,
+            this.player.id,
+        );
+
+        let notable = false;
+
+        if (aiResult?.action === "attack" && aiResult.success) {
+            notable = true;
+            if (aiResult.invulnerable || aiResult.damage === 0) {
+                this.log(
+                    "log.enemyMissPlayer",
+                    { attacker: aiResult.enemyName },
+                    { category: "combat", worldTime: eventTime },
+                );
+            } else {
+                this.log(
+                    "log.enemyHitPlayer",
+                    {
+                        attacker: aiResult.enemyName,
+                        damage: aiResult.damage,
+                    },
+                    { category: "combat", worldTime: eventTime },
+                );
+            }
+        } else if (aiResult?.action === "open_door" && aiResult.success) {
+            notable = true;
+            this.log(
+                "log.enemyOpenedDoor",
+                { attacker: aiResult.enemyName },
+                { category: "door", worldTime: eventTime },
+            );
+        } else if (aiResult?.action === "move" && aiResult.success) {
+            const playerPos = this.player.getComponent(PositionComponent);
+            const enemyPos = enemy.getComponent(PositionComponent);
+            if (
+                this.activeContext.perceptionSystem.canSee(
+                    playerPos,
+                    enemyPos,
+                    PLAYER_VISION_RANGE,
+                )
+            ) {
+                notable = true;
+            }
+        }
+
+        if (!this.isPlayerAlive()) {
+            this.log(
+                "log.playerDefeated",
+                {},
+                { category: "combat", worldTime: eventTime },
+            );
+            return { notable: true, playerDefeated: true };
+        }
+
+        const timing = this.timingResolver.resolve(enemy, {
+            actionCost: aiResult?.actionCost ?? 100,
+            executionDelay: aiResult?.executionDelay ?? 0,
+        });
+
+        this.turnScheduler.scheduleActor(
+            enemy.id,
+            eventTime + timing.recoveryTime,
+        );
+
+        return { notable };
+    }
+
+    /**
+     * Advances the simulation clock up to `targetTime` (or stops earlier if the
+     * player's next turn arrives or the player is defeated), processing every
+     * scheduled enemy turn, delayed action, and ProcessSystem tick in order.
+     *
+     * @param {number} targetTime - Target tick to advance toward.
+     * @returns {{ reachedPlayerTurn: boolean, playerDefeated: boolean, notableEnemyActivity: boolean }}
+     */
+    advanceClockTo(targetTime) {
+        let notableEnemyActivity = this.hasVisibleEnemies();
+
+        while (this.isPlayerAlive()) {
+            const event = this.turnScheduler.popNextDueEvent(
+                targetTime,
+                (entityId) => this.getTieBreakScore(entityId),
+            );
+
+            if (!event) {
+                break;
+            }
+
+            if (event.time > this.simulationClock.worldTime) {
+                this.simulationClock.advanceTo(event.time);
+                this.activeContext.processSystem.update({
+                    worldTime: event.time,
+                });
+                this.cleanupDefeatedFloorEnemies();
+
+                if (!this.isPlayerAlive()) {
+                    this.log(
+                        "log.playerDefeated",
+                        {},
+                        { category: "combat", worldTime: event.time },
+                    );
+                    return {
+                        reachedPlayerTurn: false,
+                        playerDefeated: true,
+                        notableEnemyActivity,
+                    };
+                }
+            }
+
+            // Stop when the player's own turn arrives (unless higher-priority ties remain first).
+            if (event.entityId === this.player.id && event.kind === "turn") {
+                this.turnScheduler.scheduleActor(this.player.id, event.time);
+                return {
+                    reachedPlayerTurn: true,
+                    playerDefeated: false,
+                    notableEnemyActivity,
+                };
+            }
+
+            if (event.kind === "pending_action") {
+                const actor = this.entityManager.getEntity(event.entityId);
+                if (!actor || !actor.active) {
+                    this.turnScheduler.removeActor(event.entityId);
+                    continue;
+                }
+
+                if (
+                    event.entityId === this.player.id &&
+                    event.payload?.actionId
+                ) {
+                    const result = this.playerActionSystem.execute(
+                        this.player.id,
+                        event.payload.actionId,
+                        event.payload.parameters ?? {},
+                    );
+                    this.logPlayerActionOutcome(
+                        event.payload.actionId,
+                        result,
+                    );
+                    this.turnScheduler.scheduleActor(
+                        this.player.id,
+                        event.time + event.recoveryTime,
+                    );
+                }
+                continue;
+            }
+
+            // Enemy turn event.
+            const enemy = this.entityManager.getEntity(event.entityId);
+            const outcome = this.processEnemyTurn(enemy, event.time);
+            if (outcome.notable) {
+                notableEnemyActivity = true;
+            }
+            if (outcome.playerDefeated) {
+                return {
+                    reachedPlayerTurn: false,
+                    playerDefeated: true,
+                    notableEnemyActivity,
+                };
+            }
+        }
+
+        if (targetTime > this.simulationClock.worldTime && this.isPlayerAlive()) {
+            this.simulationClock.advanceTo(targetTime);
+            this.activeContext.processSystem.update({ worldTime: targetTime });
+            this.cleanupDefeatedFloorEnemies();
+
+            if (!this.isPlayerAlive()) {
+                this.log(
+                    "log.playerDefeated",
+                    {},
+                    { category: "combat", worldTime: targetTime },
+                );
+                return {
+                    reachedPlayerTurn: false,
+                    playerDefeated: true,
+                    notableEnemyActivity,
+                };
+            }
+        }
+
+        return {
+            reachedPlayerTurn: this.isWaitingForPlayerInput(),
+            playerDefeated: !this.isPlayerAlive(),
+            notableEnemyActivity,
+        };
+    }
+
+    /** Logs non-movement player outcomes (combat hits/defeats, doors, waits). */
+    logPlayerActionOutcome(actionId, result) {
+        if (!result?.success) return;
+
+        if (actionId === "move") {
+            if (result.isAttack) {
+                if (result.targetDestroyed) {
+                    this.turnScheduler.removeActor(result.targetId);
+                    this.log(
+                        "log.combatDefeatEnemy",
+                        { target: result.targetName },
+                        { category: "combat" },
+                    );
+                } else {
+                    this.log(
+                        "log.combatHitEnemy",
+                        { target: result.targetName, damage: result.damage },
+                        { category: "combat" },
+                    );
+                }
+            }
+            // Normal footsteps are intentionally omitted from the log.
+            return;
+        }
+
+        if (actionId === "open_door" || actionId === "close_door") {
+            this.log(
+                actionId === "open_door"
+                    ? "log.doorOpened"
+                    : "log.doorClosed",
+                {},
+                { category: "door" },
+            );
+            return;
+        }
+
+        if (actionId === "wait") {
+            this.log("log.wait", {}, { category: "movement" });
+        }
+    }
+
+    /**
+     * Executes and schedules a player move/attack step without yet advancing
+     * the world clock (used by `TickWaveController` for smooth tick playback).
+     */
+    prepareMovePlayer(dx, dy) {
+        if (!this.isWaitingForPlayerInput()) {
+            return { accepted: false };
+        }
 
         const result = this.playerActionSystem.execute(this.player.id, "move", {
             dx,
@@ -276,7 +627,7 @@ export class GameSession {
         if (!result.success) {
             if (result.reason === "closed_door") {
                 this.onDoorCollision?.(dx, dy);
-                return false;
+                return { accepted: false };
             }
 
             if (
@@ -286,107 +637,18 @@ export class GameSession {
                 this.log("log.blocked", {}, { category: "movement" });
             }
 
-            return false;
+            return { accepted: false };
         }
 
-        if (result.isAttack) {
-            if (result.targetDestroyed) {
-                this.log(
-                    "log.combatDefeatEnemy",
-                    { target: result.targetName },
-                    { category: "combat" },
-                );
-            } else {
-                this.log(
-                    "log.combatHitEnemy",
-                    { target: result.targetName, damage: result.damage },
-                    { category: "combat" },
-                );
-            }
-        } else {
-            this.log("log.exploring", {}, { category: "movement" });
+        this.logPlayerActionOutcome("move", result);
+        return this.schedulePlayerRecovery(result);
+    }
+
+    /** Executes and schedules a door open/close action without advancing the clock. */
+    prepareDoorAction(actionId, dx, dy) {
+        if (!this.isWaitingForPlayerInput()) {
+            return { accepted: false };
         }
-
-        this.advanceEnemiesAndCheckDefeat();
-        return true;
-    }
-
-    /**
-     * Spends one turn waiting in place so enemy turns advance without moving.
-     *
-     * @returns {boolean} True when the turn was processed.
-     */
-    waitTurn() {
-        if (!this.isPlayerAlive()) return false;
-
-        const result = this.playerActionSystem.execute(this.player.id, "wait");
-        if (!result.success) return false;
-
-        this.log("log.wait", {}, { category: "movement" });
-        this.advanceEnemiesAndCheckDefeat();
-        return true;
-    }
-
-    /**
-     * Computes which contextual interactions (adjacent doors, standing stairs)
-     * are currently available around the player for touch/UI buttons.
-     */
-    getAvailableContextActions() {
-        const playerPosition = this.player.getComponent(PositionComponent);
-        const world = this.activeContext.spatialIndex.world;
-
-        const openDoorDirections = [];
-        const closeDoorDirections = [];
-
-        for (let dy = -1; dy <= 1; dy++) {
-            for (let dx = -1; dx <= 1; dx++) {
-                if (dx === 0 && dy === 0) continue;
-
-                const terrain = world.getTerrain(
-                    playerPosition.x + dx,
-                    playerPosition.y + dy,
-                    playerPosition.z,
-                );
-
-                if (terrain === "door") {
-                    openDoorDirections.push({ dx, dy });
-                } else if (terrain === "open_door") {
-                    closeDoorDirections.push({ dx, dy });
-                }
-            }
-        }
-
-        const downStairs = this.activeLevel.stairs.down;
-        const upStairs = this.activeLevel.stairs.up;
-
-        const canDescend =
-            Boolean(downStairs) &&
-            playerPosition.x === downStairs.x &&
-            playerPosition.y === downStairs.y &&
-            playerPosition.z === (downStairs.z ?? 0);
-
-        const canAscend =
-            Boolean(upStairs) &&
-            playerPosition.x === upStairs.x &&
-            playerPosition.y === upStairs.y &&
-            playerPosition.z === (upStairs.z ?? 0);
-
-        return {
-            canOpenDoor: openDoorDirections.length > 0,
-            canCloseDoor: closeDoorDirections.length > 0,
-            openDoorDirections,
-            closeDoorDirections,
-            canDescend,
-            canAscend,
-        };
-    }
-
-    /**
-     * Executes `"open_door"` or `"close_door"` in direction `(dx, dy)` and
-     * advances enemy turns on success.
-     */
-    executeDoorAction(actionId, dx, dy) {
-        if (!this.isPlayerAlive()) return false;
 
         const result = this.playerActionSystem.execute(
             this.player.id,
@@ -407,33 +669,104 @@ export class GameSession {
                 {},
                 { category: "door" },
             );
-            return false;
+            return { accepted: false };
         }
 
-        this.log(
-            actionId === "open_door" ? "log.doorOpened" : "log.doorClosed",
-            {},
-            { category: "door" },
-        );
+        this.logPlayerActionOutcome(actionId, result);
+        return this.schedulePlayerRecovery(result);
+    }
 
-        this.advanceEnemiesAndCheckDefeat();
+    /** Executes and schedules a single turn wait without advancing the clock. */
+    prepareWaitTurn() {
+        if (!this.isWaitingForPlayerInput()) {
+            return { accepted: false };
+        }
+
+        const result = this.playerActionSystem.execute(this.player.id, "wait");
+        if (!result.success) return { accepted: false };
+
+        this.logPlayerActionOutcome("wait", result);
+        return this.schedulePlayerRecovery(result);
+    }
+
+    /** Schedules the player's next turn (or delayed windup) via `ActionTimingResolver`. */
+    schedulePlayerRecovery(actionResult) {
+        const timing = this.timingResolver.resolve(this.player, actionResult);
+        const now = this.simulationClock.worldTime;
+
+        if (timing.executionTime > 0) {
+            const resolveAt = now + timing.executionTime;
+            const nextTurnAt = resolveAt + timing.recoveryTime;
+            this.turnScheduler.schedulePendingAction(
+                this.player.id,
+                resolveAt,
+                timing.recoveryTime,
+                actionResult.pendingPayload ?? null,
+            );
+
+            return {
+                accepted: true,
+                targetTime: nextTurnAt,
+                slowRecommended: true,
+            };
+        }
+
+        const targetTime = now + timing.recoveryTime;
+        this.turnScheduler.scheduleActor(this.player.id, targetTime);
+
+        return {
+            accepted: true,
+            targetTime,
+            slowRecommended: this.hasVisibleEnemies(),
+        };
+    }
+
+    /** Synchronous step helper (for tests and instant-turn execution). */
+    completePreparedAction(prepared) {
+        if (!prepared?.accepted) return false;
+
+        let safety = 0;
+        while (this.isPlayerAlive() && !this.isWaitingForPlayerInput()) {
+            if (safety++ > 10000) {
+                throw new Error("Turn scheduler exceeded step safety limit.");
+            }
+
+            const target = Math.max(
+                this.simulationClock.worldTime,
+                prepared.targetTime,
+            );
+            const outcome = this.advanceClockTo(target);
+            if (outcome.playerDefeated || outcome.reachedPlayerTurn) {
+                break;
+            }
+            if (this.simulationClock.worldTime >= target) {
+                // Ensure next turn tick if enemies pushed tie-breaks past target.
+                const nextPlayer = this.turnScheduler.getNextPlayerTime(
+                    this.player.id,
+                );
+                if (nextPlayer === null || nextPlayer <= target) break;
+                prepared = { ...prepared, targetTime: nextPlayer };
+            }
+        }
+
         return true;
     }
 
-    /**
-     * Spends one turn waiting in place so enemy turns advance without moving.
-     *
-     * @returns {boolean} True when the turn was processed.
-     */
+    /** Executes a player movement/attack step and resolves all intervening turns. */
+    movePlayer(dx, dy) {
+        return this.completePreparedAction(this.prepareMovePlayer(dx, dy));
+    }
+
+    /** Executes a player door open/close action and resolves intervening turns. */
+    executeDoorAction(actionId, dx, dy) {
+        return this.completePreparedAction(
+            this.prepareDoorAction(actionId, dx, dy),
+        );
+    }
+
+    /** Spends one turn waiting in place and resolves intervening turns. */
     waitTurn() {
-        if (!this.isPlayerAlive()) return false;
-
-        const result = this.playerActionSystem.execute(this.player.id, "wait");
-        if (!result.success) return false;
-
-        this.log("log.wait", {}, { category: "movement" });
-        this.advanceEnemiesAndCheckDefeat();
-        return true;
+        return this.completePreparedAction(this.prepareWaitTurn());
     }
 
     /**
@@ -491,11 +824,43 @@ export class GameSession {
     }
 
     /**
-     * Moves the player up or down staircases between consecutive dungeon floors,
-     * generating and initializing the destination floor if visited for the first time.
+     * Finds an unoccupied walkable tile adjacent to `center` on `level` for an
+     * enemy following the player across stairs.
+     */
+    findFollowerArrivalTile(level, center) {
+        const world = level.world;
+        const z = center.z ?? 0;
+
+        for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+                if (dx === 0 && dy === 0) continue;
+
+                const x = center.x + dx;
+                const y = center.y + dy;
+                if (!world.isInBounds(x, y, z)) continue;
+
+                const terrain = this.terrainRegistry.get(
+                    world.getTerrain(x, y, z),
+                );
+                if (!terrain?.movement?.walkable) continue;
+
+                if (level.spatialIndex.getEntitiesAt(x, y, z).length === 0) {
+                    return { x, y, z };
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Moves the player across reciprocal stairs immediately (`0` ticks).
+     * Adjacent enemies on the departed floor follow onto open tiles near the
+     * arrival staircase without attacking first, and revisited floors catch up
+     * ongoing processes only.
      */
     changeFloor(direction) {
-        if (!this.isPlayerAlive()) return false;
+        if (!this.isWaitingForPlayerInput()) return false;
         if (direction !== "up" && direction !== "down") return false;
 
         const playerPosition = this.player.getComponent(PositionComponent);
@@ -569,7 +934,25 @@ export class GameSession {
             return false;
         }
 
-        this.activeLevel.spatialIndex.removeEntity(this.player.id);
+        const currentWorldTime = this.simulationClock.worldTime;
+        const departedLevel = this.activeLevel;
+        departedLevel.lastWorldTime = currentWorldTime;
+
+        // Collect adjacent enemies on the departed floor before removing the player.
+        const followers = departedLevel.spatialIndex
+            .getEntitiesWith(PositionComponent, EnemyComponent)
+            .filter((enemy) => {
+                const pos = enemy.getComponent(PositionComponent);
+                if (pos.z !== playerPosition.z) return false;
+                const dist = Math.max(
+                    Math.abs(pos.x - playerPosition.x),
+                    Math.abs(pos.y - playerPosition.y),
+                );
+                return dist === 1;
+            })
+            .sort((a, b) => a.id - b.id);
+
+        departedLevel.spatialIndex.removeEntity(this.player.id);
 
         playerPosition.x = arrivalPosition.x;
         playerPosition.y = arrivalPosition.y;
@@ -585,6 +968,66 @@ export class GameSession {
 
         this.activeContext = this.activeLevel.context;
         this.dungeonInfo.level = destinationDepth;
+
+        // Catch up ONLY ongoing processes on revisited inactive floors.
+        if (
+            this.activeLevel.lastWorldTime !== undefined &&
+            this.activeLevel.lastWorldTime < currentWorldTime
+        ) {
+            this.activeContext.processSystem.update({
+                worldTime: currentWorldTime,
+            });
+            this.cleanupDefeatedFloorEnemies();
+
+            const floorEnemyIds = this.activeContext.spatialIndex
+                .getEntitiesWith(PositionComponent, EnemyComponent)
+                .map((enemy) => enemy.id);
+            this.turnScheduler.alignActorsToTime(
+                floorEnemyIds,
+                currentWorldTime,
+            );
+        }
+
+        this.activeLevel.lastWorldTime = currentWorldTime;
+        this.scheduleFloorEnemies(this.activeLevel, currentWorldTime);
+
+        // Move adjacent followers to open tiles near the arrival stairs without attacking.
+        for (const follower of followers) {
+            const arrivalTile = this.findFollowerArrivalTile(
+                this.activeLevel,
+                arrivalPosition,
+            );
+            if (!arrivalTile) break;
+
+            departedLevel.spatialIndex.removeEntity(follower.id);
+            departedLevel.context?.enemyAISystem?.lastKnownPlayerPositions?.delete(
+                follower.id,
+            );
+
+            const followerPos = follower.getComponent(PositionComponent);
+            followerPos.x = arrivalTile.x;
+            followerPos.y = arrivalTile.y;
+            followerPos.z = arrivalTile.z;
+
+            this.activeLevel.spatialIndex.addEntity(follower);
+            this.activeContext.enemyAISystem.lastKnownPlayerPositions.set(
+                follower.id,
+                {
+                    x: arrivalPosition.x,
+                    y: arrivalPosition.y,
+                    z: arrivalPosition.z ?? 0,
+                },
+            );
+
+            const followerTiming = this.timingResolver.resolve(follower, {
+                actionCost: 100,
+                executionDelay: 0,
+            });
+            this.turnScheduler.scheduleActor(
+                follower.id,
+                currentWorldTime + followerTiming.normalInterval,
+            );
+        }
 
         this.onFloorChanged?.();
 
@@ -742,6 +1185,7 @@ export class GameSession {
             revealAll: this.devState.revealAll,
             health,
             dungeonInfo: this.dungeonInfo,
+            worldTime: this.simulationClock.worldTime,
         };
     }
 }

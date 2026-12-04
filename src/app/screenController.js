@@ -69,8 +69,9 @@ export class ScreenController {
      * Attaches mobile touch controls, scrollable extra menu, and live
      * orientation/viewport listeners once the GameSession exists.
      */
-    connectSession({ session, onRender }) {
+    connectSession({ session, waveController = null, onRender }) {
         this.session = session;
+        this.waveController = waveController;
         this.onRender = onRender;
 
         this.mobileControls = new MobileControls({
@@ -83,23 +84,45 @@ export class ScreenController {
             ascendButton: this.elements.mobileAscendButton,
             translator: this.translator,
             onDirection: (dx, dy) => {
+                if (waveController?.isBusy()) return;
+
                 if (this.pendingDoorAction) {
                     const actionId = this.consumePendingDoorAction();
                     if (actionId) {
-                        session.executeDoorAction(actionId, dx, dy);
-                        onRender();
+                        if (waveController) {
+                            waveController.runAction(() =>
+                                session.prepareDoorAction(actionId, dx, dy),
+                            );
+                        } else {
+                            session.executeDoorAction(actionId, dx, dy);
+                            onRender();
+                        }
                     }
                     return;
                 }
 
-                session.movePlayer(dx, dy);
-                onRender();
+                if (waveController) {
+                    waveController.runAction(() =>
+                        session.prepareMovePlayer(dx, dy),
+                    );
+                } else {
+                    session.movePlayer(dx, dy);
+                    onRender();
+                }
             },
             onWait: () => {
-                session.waitTurn();
-                onRender();
+                if (waveController?.isBusy()) return;
+
+                if (waveController) {
+                    waveController.runAction(() => session.prepareWaitTurn());
+                } else {
+                    session.waitTurn();
+                    onRender();
+                }
             },
             onToggleDoorAction: (actionId) => {
+                if (waveController?.isBusy()) return;
+
                 if (this.pendingDoorAction === actionId) {
                     this.cancelDoorDirectionSelection();
                 } else {
@@ -112,6 +135,7 @@ export class ScreenController {
                 onRender();
             },
             onChangeFloor: (direction) => {
+                if (waveController?.isBusy()) return;
                 session.changeFloor(direction);
                 onRender();
             },
@@ -131,11 +155,13 @@ export class ScreenController {
                 session.toggleInvulnerable();
             },
             onTeleportUpStairs: () => {
+                if (waveController?.isBusy()) return;
                 session.teleportToStairs("up");
                 this.returnToGameplay();
                 onRender();
             },
             onTeleportDownStairs: () => {
+                if (waveController?.isBusy()) return;
                 session.teleportToStairs("down");
                 this.returnToGameplay();
                 onRender();

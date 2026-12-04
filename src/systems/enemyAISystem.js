@@ -72,6 +72,162 @@ export class EnemyAISystem {
     }
 
     /**
+     * Runs a single aggressive enemy's turn against `playerId`.
+     * Returns `null` if the enemy cannot act or has no target yet.
+     *
+     * @param {object} enemy - Enemy entity taking its turn.
+     * @param {number} playerId - Entity ID of the player.
+     * @returns {object|null} Action descriptor with `actionCost` and `executionDelay`.
+     */
+    takeTurn(enemy, playerId) {
+        const player = this.entityManager.getEntity(playerId);
+
+        if (!player || !player.active) return null;
+
+        const playerPosition = player.getComponent(PositionComponent);
+        const playerHealth = player.getComponent(HealthComponent);
+
+        if (!playerPosition || !playerHealth || !playerHealth.isAlive) {
+            return null;
+        }
+
+        if (!enemy || !enemy.active) return null;
+
+        const enemyPosition = enemy.getComponent(PositionComponent);
+        const enemyComponent = enemy.getComponent(EnemyComponent);
+
+        if (!enemyPosition || !enemyComponent) return null;
+
+        const definition = this.archetypeRegistry.get(
+            enemyComponent.getArchetypeId(),
+        );
+
+        if (!definition || definition.behaviorId !== "aggressive") {
+            return null;
+        }
+
+        if (enemyPosition.z !== playerPosition.z) return null;
+
+        const canCurrentlySeePlayer = this.perceptionSystem.canSee(
+            enemyPosition,
+            playerPosition,
+            this.perceptionRange,
+        );
+
+        if (canCurrentlySeePlayer) {
+            this.lastKnownPlayerPositions.set(enemy.id, {
+                x: playerPosition.x,
+                y: playerPosition.y,
+                z: playerPosition.z,
+            });
+        }
+
+        const rememberedPosition = this.lastKnownPlayerPositions.get(enemy.id);
+
+        // An enemy that has never seen the player has no target.
+        if (!canCurrentlySeePlayer && !rememberedPosition) {
+            return null;
+        }
+
+        const targetPosition = canCurrentlySeePlayer
+            ? playerPosition
+            : rememberedPosition;
+
+        const distance = Math.max(
+            Math.abs(targetPosition.x - enemyPosition.x),
+            Math.abs(targetPosition.y - enemyPosition.y),
+        );
+
+        // Only attack the actual player when currently visible.
+        if (canCurrentlySeePlayer && distance === 1) {
+            return {
+                enemyId: enemy.id,
+                enemyName: definition.name,
+                ...this.combatSystem.attack(enemy.id, player.id),
+                action: "attack",
+                actionCost: 100,
+                executionDelay: 0,
+            };
+        }
+
+        // The enemy reached the last known position but did not
+        // find the player. It has lost the trail.
+        if (!canCurrentlySeePlayer && distance === 0) {
+            this.lastKnownPlayerPositions.delete(enemy.id);
+
+            return {
+                enemyId: enemy.id,
+                enemyName: definition.name,
+                action: "idle",
+                reason: "lost_target",
+                actionCost: 100,
+                executionDelay: 0,
+            };
+        }
+
+        const nextStep = this.findNextStep(
+            enemyPosition,
+            targetPosition,
+            player.id,
+        );
+
+        if (!nextStep) {
+            return {
+                enemyId: enemy.id,
+                enemyName: definition.name,
+                action: "idle",
+                reason: "no_path",
+                actionCost: 100,
+                executionDelay: 0,
+            };
+        }
+
+        const dx = nextStep.x - enemyPosition.x;
+        const dy = nextStep.y - enemyPosition.y;
+
+        const nextTerrain =
+            typeof this.spatialIndex.world.getTerrain === "function"
+                ? this.spatialIndex.world.getTerrain(
+                      nextStep.x,
+                      nextStep.y,
+                      enemyPosition.z,
+                  )
+                : this.spatialIndex.world.getTile(
+                      nextStep.x,
+                      nextStep.y,
+                      enemyPosition.z,
+                  )?.terrainId;
+
+        if (nextTerrain === this.doorSystem.closedDoorTerrain) {
+            const doorResult = this.doorSystem.openDoor(enemy.id, dx, dy);
+
+            return {
+                enemyId: enemy.id,
+                enemyName: definition.name,
+                action: "open_door",
+                actionCost: 100,
+                executionDelay: 0,
+                ...doorResult,
+            };
+        }
+
+        const movementResult = this.movementSystem.moveEntity(
+            enemy.id,
+            dx,
+            dy,
+        );
+
+        return {
+            enemyId: enemy.id,
+            enemyName: definition.name,
+            action: "move",
+            actionCost: 100,
+            executionDelay: 0,
+            ...movementResult,
+        };
+    }
+
+    /**
      * Processes one turn for every active aggressive enemy on the player's
      * depth, sorted deterministically by ascending entity ID.
      *
@@ -83,10 +239,8 @@ export class EnemyAISystem {
 
         if (!player || !player.active) return [];
 
-        const playerPosition = player.getComponent(PositionComponent);
         const playerHealth = player.getComponent(HealthComponent);
-
-        if (!playerPosition || !playerHealth || !playerHealth.isAlive) {
+        if (!playerHealth || !playerHealth.isAlive) {
             return [];
         }
 
@@ -98,133 +252,11 @@ export class EnemyAISystem {
 
         for (const enemy of enemies) {
             if (!playerHealth.isAlive) break;
-            if (!enemy.active) continue;
 
-            const enemyPosition = enemy.getComponent(PositionComponent);
-            const enemyComponent = enemy.getComponent(EnemyComponent);
-
-            const definition = this.archetypeRegistry.get(
-                enemyComponent.getArchetypeId(),
-            );
-
-            if (!definition || definition.behaviorId !== "aggressive") {
-                continue;
+            const result = this.takeTurn(enemy, playerId);
+            if (result) {
+                results.push(result);
             }
-
-            if (enemyPosition.z !== playerPosition.z) continue;
-
-            const canCurrentlySeePlayer = this.perceptionSystem.canSee(
-                enemyPosition,
-                playerPosition,
-                this.perceptionRange,
-            );
-
-            if (canCurrentlySeePlayer) {
-                this.lastKnownPlayerPositions.set(enemy.id, {
-                    x: playerPosition.x,
-                    y: playerPosition.y,
-                    z: playerPosition.z,
-                });
-            }
-
-            const rememberedPosition = this.lastKnownPlayerPositions.get(
-                enemy.id,
-            );
-
-            // An enemy that has never seen the player has no target.
-            if (!canCurrentlySeePlayer && !rememberedPosition) {
-                continue;
-            }
-
-            const targetPosition = canCurrentlySeePlayer
-                ? playerPosition
-                : rememberedPosition;
-
-            const distance = Math.max(
-                Math.abs(targetPosition.x - enemyPosition.x),
-                Math.abs(targetPosition.y - enemyPosition.y),
-            );
-
-            // Only attack the actual player when currently visible.
-            if (canCurrentlySeePlayer && distance === 1) {
-                results.push({
-                    enemyId: enemy.id,
-                    ...this.combatSystem.attack(enemy.id, player.id),
-                    action: "attack",
-                });
-
-                continue;
-            }
-
-            // The enemy reached the last known position but did not
-            // find the player. It has lost the trail.
-            if (!canCurrentlySeePlayer && distance === 0) {
-                this.lastKnownPlayerPositions.delete(enemy.id);
-
-                results.push({
-                    enemyId: enemy.id,
-                    action: "idle",
-                    reason: "lost_target",
-                });
-
-                continue;
-            }
-
-            const nextStep = this.findNextStep(
-                enemyPosition,
-                targetPosition,
-                player.id,
-            );
-
-            if (!nextStep) {
-                results.push({
-                    enemyId: enemy.id,
-                    action: "idle",
-                    reason: "no_path",
-                });
-
-                continue;
-            }
-
-            const dx = nextStep.x - enemyPosition.x;
-            const dy = nextStep.y - enemyPosition.y;
-
-            const nextTerrain =
-                typeof this.spatialIndex.world.getTerrain === "function"
-                    ? this.spatialIndex.world.getTerrain(
-                          nextStep.x,
-                          nextStep.y,
-                          enemyPosition.z,
-                      )
-                    : this.spatialIndex.world.getTile(
-                          nextStep.x,
-                          nextStep.y,
-                          enemyPosition.z,
-                      )?.terrainId;
-
-            if (nextTerrain === this.doorSystem.closedDoorTerrain) {
-                const doorResult = this.doorSystem.openDoor(enemy.id, dx, dy);
-
-                results.push({
-                    enemyId: enemy.id,
-                    action: "open_door",
-                    ...doorResult,
-                });
-
-                continue;
-            }
-
-            const movementResult = this.movementSystem.moveEntity(
-                enemy.id,
-                dx,
-                dy,
-            );
-
-            results.push({
-                enemyId: enemy.id,
-                action: "move",
-                ...movementResult,
-            });
         }
 
         return results;

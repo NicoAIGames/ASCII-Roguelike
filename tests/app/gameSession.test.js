@@ -7,6 +7,8 @@ import { EnemyArchetypeRegistry } from "../../src/systems/enemyArchetypeRegistry
 import { GameSettings } from "../../src/config/gameSettings.js";
 import { Translator } from "../../src/i18n/translator.js";
 import { PositionComponent } from "../../src/components/positionComponent.js";
+import { EnemyComponent } from "../../src/components/enemyComponent.js";
+import { HealthComponent } from "../../src/components/healthComponent.js";
 import { DUNGEON_TERRAIN } from "../../src/world/dungeonConstants.js";
 
 function createTestSession() {
@@ -80,25 +82,54 @@ function createTestSession() {
     ]);
 
     const logs = [];
+    const logEntries = [];
     const session = new GameSession({
         terrainRegistry,
         enemyArchetypeRegistry,
         settings: new GameSettings(),
         translator: new Translator(),
-        onLog: (msg) => logs.push(msg),
+        onLog: (msg, meta) => {
+            logs.push(msg);
+            logEntries.push({ message: msg, ...(meta ?? {}) });
+        },
     });
 
-    return { session, logs };
+    return { session, logs, logEntries };
+}
+
+function clearFloorEnemies(session) {
+    const enemies = session.activeLevel.spatialIndex.getEntitiesWith(
+        PositionComponent,
+        EnemyComponent,
+    );
+    for (const enemy of enemies) {
+        session.activeLevel.spatialIndex.removeEntity(enemy.id);
+        session.turnScheduler.removeActor(enemy.id);
+        session.entityManager.destroyEntity(enemy.id);
+    }
+}
+
+function spawnTestEnemy(session, archetypeId, x, y) {
+    const enemy = session.enemyFactory.createEnemy(archetypeId, x, y, 0);
+    session.activeLevel.spatialIndex.addEntity(enemy);
+    session.turnScheduler.scheduleActor(
+        enemy.id,
+        session.simulationClock.worldTime,
+    );
+    return enemy;
 }
 
 test("GameSession.waitTurn spends a turn without moving the player", () => {
-    const { session, logs } = createTestSession();
+    const { session, logs, logEntries } = createTestSession();
+    clearFloorEnemies(session);
     const pos = session.player.getComponent(PositionComponent);
     const start = { x: pos.x, y: pos.y };
 
     assert.equal(session.waitTurn(), true);
     assert.deepEqual({ x: pos.x, y: pos.y }, start);
+    assert.equal(session.simulationClock.worldTime, 100);
     assert.equal(logs[logs.length - 1], "You wait.");
+    assert.equal(logEntries[logEntries.length - 1].worldTime, 0);
 });
 
 test("GameSession.getAvailableContextActions detects adjacent doors and stairs", () => {
@@ -134,4 +165,157 @@ test("GameSession.teleportToStairs handles ascending and descending stairs separ
     assert.equal(session.teleportToStairs("down"), true);
     assert.equal(pos.x, session.activeLevel.stairs.down.x);
     assert.equal(pos.y, session.activeLevel.stairs.down.y);
+});
+
+test("GameSession schedules enemies at speed-proportional integer tick intervals", () => {
+    const { session } = createTestSession();
+    clearFloorEnemies(session);
+
+    const pos = session.player.getComponent(PositionComponent);
+    session.activeLevel.world.setTerrain(pos.x + 2, pos.y, DUNGEON_TERRAIN.FLOOR);
+    session.activeLevel.world.setTerrain(pos.x, pos.y + 2, DUNGEON_TERRAIN.FLOOR);
+
+    const rat = spawnTestEnemy(session, "cave_rat", pos.x + 2, pos.y); // speed 1.2 -> 83 ticks
+    const bat = spawnTestEnemy(session, "cave_bat", pos.x, pos.y + 2); // speed 1.5 -> 67 ticks
+
+    session.waitTurn(); // advances worldTime from 0 to 100
+
+    assert.equal(session.simulationClock.worldTime, 100);
+    assert.equal(session.turnScheduler.getNextPlayerTime(session.player.id), 100);
+    // Rat acts at 0 (next 83) and at 83 (next 166).
+    assert.equal(session.turnScheduler.getActor(rat.id).nextTurnTime, 166);
+    // Bat acts at 0 (next 67) and at 67 (next 134).
+    assert.equal(session.turnScheduler.getActor(bat.id).nextTurnTime, 134);
+});
+
+test("GameSession removes defeated enemies from TurnScheduler", () => {
+    const { session, logEntries } = createTestSession();
+    clearFloorEnemies(session);
+
+    const pos = session.player.getComponent(PositionComponent);
+    session.activeLevel.world.setTerrain(pos.x + 1, pos.y, DUNGEON_TERRAIN.FLOOR);
+
+    const rat = spawnTestEnemy(session, "cave_rat", pos.x + 1, pos.y);
+    rat.getComponent(HealthComponent).current = 1;
+    assert.equal(session.turnScheduler.hasActor(rat.id), true);
+
+    assert.equal(session.movePlayer(1, 0), true);
+    assert.equal(session.turnScheduler.hasActor(rat.id), false);
+    assert.ok(logEntries.some((entry) => entry.category === "combat"));
+});
+
+test("GameSession omits normal movement logs and records worldTime on attacks, doors, and errors", () => {
+    const { session, logEntries } = createTestSession();
+    clearFloorEnemies(session);
+
+    const pos = session.player.getComponent(PositionComponent);
+    const startX = pos.x;
+    const startY = pos.y;
+    session.activeLevel.world.setTerrain(startX + 1, startY, DUNGEON_TERRAIN.FLOOR);
+    session.activeLevel.world.setTerrain(startX + 2, startY, DUNGEON_TERRAIN.DOOR);
+    session.activeLevel.world.setTerrain(startX + 3, startY, DUNGEON_TERRAIN.FLOOR);
+    session.activeLevel.world.setTerrain(startX + 2, startY - 1, DUNGEON_TERRAIN.WALL);
+    session.activeLevel.world.setTerrain(startX + 2, startY + 1, DUNGEON_TERRAIN.WALL);
+
+    // Normal player movement produces no log entry.
+    assert.equal(session.movePlayer(1, 0), true);
+    assert.equal(logEntries.length, 0);
+
+    // Enemy behind closed door remembers player's spot, opens door, and logs with worldTime.
+    const rat = spawnTestEnemy(session, "cave_rat", startX + 3, startY);
+    session.activeContext.enemyAISystem.lastKnownPlayerPositions.set(rat.id, {
+        x: pos.x,
+        y: pos.y,
+        z: pos.z,
+    });
+    session.waitTurn();
+    assert.ok(
+        logEntries.some(
+            (entry) =>
+                entry.message === "The Cave Rat opens a door." &&
+                Number.isInteger(entry.worldTime),
+        ),
+    );
+
+    session.logError("Simulated failure");
+    assert.equal(logEntries[logEntries.length - 1].message, "Simulated failure");
+    assert.equal(
+        logEntries[logEntries.length - 1].worldTime,
+        session.simulationClock.worldTime,
+    );
+});
+
+test("GameSession stairs are instant, move adjacent followers safely, and catch up inactive floor processes", () => {
+    const { session } = createTestSession();
+    clearFloorEnemies(session);
+
+    // Register a simple timed process on tile (1, 1) on floor 1.
+    let processUpdates = 0;
+    session.processDefinitionRegistry.register({
+        id: "test_linger",
+        stackingMode: "independent",
+        updateInterval: 50,
+        update() {
+            processUpdates += 1;
+        },
+    });
+    session.activeContext.processSystem.addTileProcess(
+        { x: 1, y: 1, z: 0 },
+        { type: "test_linger", intensity: 1, duration: 500 },
+    );
+    // Anchor the initial nextUpdateTime before leaving floor 1.
+    session.activeContext.processSystem.update({
+        worldTime: session.simulationClock.worldTime,
+    });
+
+    session.teleportToStairs("down");
+    const pos = session.player.getComponent(PositionComponent);
+    const stairsDown = session.activeLevel.stairs.down;
+
+    // Make an adjacent floor tile for an adjacent follower.
+    session.activeLevel.world.setTerrain(
+        stairsDown.x + 1,
+        stairsDown.y,
+        DUNGEON_TERRAIN.FLOOR,
+    );
+    const adjacentFollower = spawnTestEnemy(
+        session,
+        "cave_rat",
+        stairsDown.x + 1,
+        stairsDown.y,
+    );
+
+    const floor1Depth = session.activeLevel.depth;
+    const playerHpBefore = session.player.getComponent(HealthComponent).current;
+    const timeBeforeStairs = session.simulationClock.worldTime;
+
+    assert.equal(session.changeFloor("down"), true);
+    assert.equal(session.activeLevel.depth, floor1Depth + 1);
+    // Stairs are 0 ticks and follower does not attack on arrival.
+    assert.equal(session.simulationClock.worldTime, timeBeforeStairs);
+    assert.equal(
+        session.player.getComponent(HealthComponent).current,
+        playerHpBefore,
+    );
+    assert.equal(session.turnScheduler.hasActor(adjacentFollower.id), true);
+
+    const followerPos = adjacentFollower.getComponent(PositionComponent);
+    const distOnFloor2 = Math.max(
+        Math.abs(followerPos.x - pos.x),
+        Math.abs(followerPos.y - pos.y),
+    );
+    assert.equal(distOnFloor2, 1);
+
+    // Clear floor 2 enemies and wait 2 turns (200 ticks) on floor 2.
+    clearFloorEnemies(session);
+    session.waitTurn();
+    session.waitTurn();
+    assert.equal(session.simulationClock.worldTime, timeBeforeStairs + 200);
+    assert.equal(processUpdates, 0);
+
+    // Move back to up stairs on floor 2 and return to floor 1; ongoing process catches up.
+    session.teleportToStairs("up");
+    assert.equal(session.changeFloor("up"), true);
+    assert.equal(session.activeLevel.depth, 1);
+    assert.ok(processUpdates >= 1);
 });
