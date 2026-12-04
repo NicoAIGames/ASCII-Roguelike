@@ -39,7 +39,9 @@ export class DungeonValidator {
                 return null;
             }
 
-            return world.getTile(x, y)?.terrainId ?? null;
+            return typeof world.getTerrain === "function"
+                ? world.getTerrain(x, y)
+                : (world.getTile(x, y)?.terrainId ?? null);
         };
 
         const isWalkable = (x, y) => WALKABLE_TERRAINS.has(getTerrain(x, y));

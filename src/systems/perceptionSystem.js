@@ -102,8 +102,11 @@ export class PerceptionSystem {
     isOpaque(x, y, z) {
         if (!this.world.isInBounds(x, y, z)) return true;
 
-        const tile = this.world.getTile(x, y, z);
-        const terrain = this.terrainRegistry.get(tile.terrainId);
+        const terrainId =
+            typeof this.world.getTerrain === "function"
+                ? this.world.getTerrain(x, y, z)
+                : this.world.getTile(x, y, z)?.terrainId;
+        const terrain = this.terrainRegistry.get(terrainId);
 
         if (!terrain) return true;
 

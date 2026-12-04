@@ -38,6 +38,14 @@ export class GridWorld {
         );
     }
 
+    /**
+     * Returns the terrain ID at (x, y, z) without cloning tile metadata.
+     */
+    getTerrain(x, y, z = 0) {
+        if (!this.isInBounds(x, y, z)) return null;
+        return this.tiles[z][y][x].terrainId;
+    }
+
     getTile(x, y, z = 0) {
         if (!this.isInBounds(x, y, z)) return null;
         return structuredClone(this.tiles[z][y][x]);

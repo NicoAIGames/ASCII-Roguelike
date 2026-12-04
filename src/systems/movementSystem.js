@@ -82,13 +82,20 @@ export class MovementSystem {
             };
         }
 
-        const tile = this.spatialIndex.world.getTile(
-            destination.x,
-            destination.y,
-            destination.z,
-        );
+        const terrainId =
+            typeof this.spatialIndex.world.getTerrain === "function"
+                ? this.spatialIndex.world.getTerrain(
+                      destination.x,
+                      destination.y,
+                      destination.z,
+                  )
+                : this.spatialIndex.world.getTile(
+                      destination.x,
+                      destination.y,
+                      destination.z,
+                  )?.terrainId;
 
-        const terrain = this.terrainRegistry.get(tile.terrainId);
+        const terrain = this.terrainRegistry.get(terrainId);
 
         if (!terrain) {
             return {
