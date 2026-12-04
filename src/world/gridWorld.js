@@ -1,4 +1,10 @@
+/**
+ * 3D tile grid storing per-cell terrain IDs and arbitrary cloned metadata.
+ */
 export class GridWorld {
+    /**
+     * Allocates a `width` × `height` × `depth` grid initialized with `defaultTerrain`.
+     */
     constructor(width, height, depth = 1, defaultTerrain = "floor") {
         for (const [name, value] of Object.entries({ width, height, depth })) {
             if (!Number.isInteger(value) || value <= 0) {
@@ -24,6 +30,7 @@ export class GridWorld {
         );
     }
 
+    /** Returns true if `(x, y, z)` are integers within the grid bounds. */
     isInBounds(x, y, z = 0) {
         return (
             Number.isInteger(x) &&
@@ -46,11 +53,13 @@ export class GridWorld {
         return this.tiles[z][y][x].terrainId;
     }
 
+    /** Returns a deep-cloned copy of the tile at `(x, y, z)`, or null if out of bounds. */
     getTile(x, y, z = 0) {
         if (!this.isInBounds(x, y, z)) return null;
         return structuredClone(this.tiles[z][y][x]);
     }
 
+    /** Updates the terrain ID at `(x, y, z)`, preserving existing tile metadata. */
     setTerrain(x, y, terrainId, z = 0) {
         if (!this.isInBounds(x, y, z)) {
             throw new RangeError("Tile coordinates are outside the world.");
@@ -63,6 +72,7 @@ export class GridWorld {
         this.tiles[z][y][x].terrainId = terrainId;
     }
 
+    /** Stores a deep-cloned metadata value under `key` on the tile at `(x, y, z)`. */
     setTileData(x, y, key, value, z = 0) {
         if (!this.isInBounds(x, y, z)) {
             throw new RangeError("Tile coordinates are outside the world.");
@@ -75,6 +85,7 @@ export class GridWorld {
         this.tiles[z][y][x].data[key] = structuredClone(value);
     }
 
+    /** Returns all in-bounds neighboring coordinates (4-way or 8-way) at depth `z`. */
     getNeighbors(x, y, z = 0, includeDiagonals = false) {
         if (!this.isInBounds(x, y, z)) return [];
 

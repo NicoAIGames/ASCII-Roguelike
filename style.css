@@ -96,6 +96,7 @@ body {
     font-size: 14px;
     line-height: 1.35;
 
+    /* Multi-directional text outline keeps log entries legible over bright tiles. */
     text-shadow:
         -1px -1px 2px #000,
         1px -1px 2px #000,
@@ -158,6 +159,7 @@ body {
     inset: 0;
     z-index: 9999;
 
+    /* Use dynamic viewport height when supported to handle mobile browser chrome. */
     width: 100vw;
     height: 100vh;
     height: 100dvh;
@@ -364,6 +366,7 @@ body {
     color: #eee;
     font-size: 13px;
     text-align: right;
+    /* Keep numeric HP values aligned as digits change. */
     font-variant-numeric: tabular-nums;
 }
 

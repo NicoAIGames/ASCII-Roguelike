@@ -3,7 +3,14 @@ import { TemperatureComponent } from "../components/temperatureComponent.js";
 import { MaterialProperties } from "../materials/materialProperties.js";
 import { MaterialRegistry } from "../materials/materialRegistry.js";
 
+/**
+ * Simulates thermal energy changes and conductive heat exchange between entities
+ * based on their composite material heat capacities and TemperatureComponents.
+ */
 export class ThermalSystem {
+    /**
+     * @param {MaterialRegistry} materialRegistry - Registry used to compute entity heat capacities.
+     */
     constructor(materialRegistry) {
         if (!(materialRegistry instanceof MaterialRegistry)) {
             throw new TypeError("A MaterialRegistry is required.");
@@ -12,6 +19,12 @@ export class ThermalSystem {
         this.materialRegistry = materialRegistry;
     }
 
+    /**
+     * Computes the total heat capacity (J/K) of `entity` from its MaterialComponent.
+     *
+     * @param {object} entity - Entity with a positive-capacity MaterialComponent.
+     * @returns {number} Heat capacity in J/K.
+     */
     getHeatCapacity(entity) {
         const materials = entity.getComponent(MaterialComponent);
 
@@ -37,6 +50,14 @@ export class ThermalSystem {
         return capacity;
     }
 
+    /**
+     * Adds or removes thermal energy (`energyJ`) from `entity`, updating its
+     * TemperatureComponent by `energyJ / heatCapacity`.
+     *
+     * @param {object} entity - Entity with MaterialComponent and TemperatureComponent.
+     * @param {number} energyJ - Signed thermal energy in Joules.
+     * @returns {{energyJ: number, heatCapacityJPerK: number, temperatureChangeC: number, finalTemperatureC: number}}
+     */
     applyEnergy(entity, energyJ) {
         if (!entity || typeof entity.getComponent !== "function") {
             throw new TypeError("A valid entity is required.");
@@ -67,6 +88,17 @@ export class ThermalSystem {
         };
     }
 
+    /**
+     * Transfers conductive heat between `source` and `target` over `elapsedTime`
+     * with thermal `conductanceWPerK`, clamped so large time steps cannot
+     * overshoot the two-body thermal equilibrium temperature.
+     *
+     * @param {object} source - First entity.
+     * @param {object} target - Second entity.
+     * @param {number} conductanceWPerK - Thermal conductance in Watts per Kelvin (>= 0).
+     * @param {number} elapsedTime - Duration in seconds (>= 0).
+     * @returns {{energyTransferredJ: number, sourceTemperatureC: number, targetTemperatureC: number}}
+     */
     transferHeat(source, target, conductanceWPerK, elapsedTime) {
         if (
             typeof conductanceWPerK !== "number" ||
@@ -118,7 +150,8 @@ export class ThermalSystem {
             temperatureDifference * conductanceWPerK * elapsedTime;
 
         // Two isolated bodies cannot exchange enough heat to pass
-        // each other's final equilibrium temperature.
+        // each other's final equilibrium temperature:
+        // Q_eq = |dT| * (C1 * C2) / (C1 + C2).
         const equilibriumLimit =
             (Math.abs(temperatureDifference) *
                 (sourceCapacity * targetCapacity)) /

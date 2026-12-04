@@ -4,6 +4,10 @@ import {
     getTerrainRenderColor,
 } from "./renderPalette.js";
 
+/**
+ * Renders the ASCII dungeon grid, visible enemies, and player glyph onto an
+ * HTML5 2D canvas with DPR scaling and dead-zone camera tracking.
+ */
 export class DungeonRenderer {
     constructor(canvas, glyphs) {
         this.canvas = canvas;
@@ -38,6 +42,7 @@ export class DungeonRenderer {
         this.resizeObserver.observe(this.canvas);
     }
 
+    /** Synchronizes canvas backing buffer size with CSS dimensions and devicePixelRatio. */
     resize() {
         const rect = this.canvas.getBoundingClientRect();
         const pixelRatio = window.devicePixelRatio || 1;
@@ -51,6 +56,10 @@ export class DungeonRenderer {
         this.cameraNeedsRecenter = true;
     }
 
+    /**
+     * Adjusts `(cameraX, cameraY)` to keep the player within the central dead zone
+     * while clamping the viewport to the world boundaries.
+     */
     updateCamera(player, world, columns, rows) {
         const maxCameraX = Math.max(0, world.width - columns);
         const maxCameraY = Math.max(0, world.height - rows);
@@ -105,6 +114,7 @@ export class DungeonRenderer {
         this.cameraY = Math.max(0, Math.min(this.cameraY, maxCameraY));
     }
 
+    /** Returns the current camera viewport rectangle in world tile coordinates. */
     getViewportBounds() {
         const rect = this.canvas.getBoundingClientRect();
 
@@ -116,6 +126,7 @@ export class DungeonRenderer {
         };
     }
 
+    /** Converts a world tile `(x, y)` center into viewport-relative CSS pixel coordinates. */
     getTileScreenPosition(x, y) {
         const rect = this.canvas.getBoundingClientRect();
 
@@ -125,6 +136,7 @@ export class DungeonRenderer {
         };
     }
 
+    /** Draws explored/visible terrain, currently visible enemies, and the player `@`. */
     render(
         world,
         player,
@@ -243,14 +255,17 @@ export class DungeonRenderer {
         );
     }
 
+    /** Returns the foreground color for currently visible tiles of `terrainId`. */
     getTerrainColor(terrainId) {
         return getTerrainRenderColor(terrainId, true);
     }
 
+    /** Returns the dimmed foreground color for previously explored tiles of `terrainId`. */
     getExploredTerrainColor(terrainId) {
         return getTerrainRenderColor(terrainId, false);
     }
 
+    /** Disconnects the canvas `ResizeObserver` when tearing down the renderer. */
     destroy() {
         this.resizeObserver?.disconnect();
     }

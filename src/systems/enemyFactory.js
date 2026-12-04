@@ -7,7 +7,15 @@ import { CombatStatsComponent } from "../components/combatStatsComponent.js";
 import { EnemyComponent } from "../components/enemyComponent.js";
 import { MovementComponent } from "../components/movementComponent.js";
 
+/**
+ * Instantiates enemy entities from registered archetypes, attaching all
+ * standard gameplay components required for positioning, movement, combat, and AI.
+ */
 export class EnemyFactory {
+    /**
+     * @param {object} entityManager - Entity manager used to allocate new entities.
+     * @param {import("./enemyArchetypeRegistry.js").EnemyArchetypeRegistry} archetypeRegistry - Archetype definitions source.
+     */
     constructor(entityManager, archetypeRegistry) {
         if (
             !entityManager ||
@@ -24,6 +32,15 @@ export class EnemyFactory {
         this.archetypeRegistry = archetypeRegistry;
     }
 
+    /**
+     * Creates and returns a fully configured enemy entity at `(x, y, z)`.
+     *
+     * @param {string} archetypeId - Registered enemy archetype ID.
+     * @param {number} x - Initial tile x-coordinate.
+     * @param {number} y - Initial tile y-coordinate.
+     * @param {number} [z=0] - Initial dungeon depth.
+     * @returns {object} Newly created entity with all enemy components attached.
+     */
     createEnemy(archetypeId, x, y, z = 0) {
         if (typeof archetypeId !== "string" || !archetypeId.trim()) {
             throw new TypeError(

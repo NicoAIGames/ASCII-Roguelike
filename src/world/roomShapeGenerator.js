@@ -1,3 +1,7 @@
+/**
+ * Selects a room shape using weighted random probabilities:
+ * 25% rectangle, 20% rounded, 15% oval, 15% cross, 25% irregular.
+ */
 export function chooseRoomShape(randomInt) {
     const roll = randomInt(0, 99);
 
@@ -9,6 +13,10 @@ export function chooseRoomShape(randomInt) {
     return "irregular";
 }
 
+/**
+ * Carves an organic, single-component irregular room by expanding a random
+ * frontier outward from `(centerX, centerY)` up to 60%–80% of the bounding box.
+ */
 export function createIrregularRoomTiles(
     room,
     addTile,
@@ -70,6 +78,10 @@ export function createIrregularRoomTiles(
     }
 }
 
+/**
+ * Generates the list of world `{ x, y }` floor tile coordinates for `room`
+ * based on `room.shape`.
+ */
 export function createRoomFloorTiles(room, { random, randomInt }) {
     const tiles = [];
     const centerX = Math.floor(room.width / 2);
@@ -113,6 +125,7 @@ export function createRoomFloorTiles(room, { random, randomInt }) {
                 const dx = (x - centerX) / radiusX;
                 const dy = (y - centerY) / radiusY;
 
+                // Slight 1.05 threshold tolerance avoids overly clipped edge tiles on small grids.
                 if (dx * dx + dy * dy <= 1.05) {
                     addTile(x, y);
                 }

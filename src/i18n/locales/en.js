@@ -1,3 +1,8 @@
+/**
+ * Default English (`en`) translation dictionary for UI labels, gameplay log
+ * messages, and developer-mode notices. Uses `{param}` interpolation tokens
+ * resolved by `Translator.t()`.
+ */
 export const EN_MESSAGES = Object.freeze({
     "ui.dungeonDefaultName": "Dungeon",
     "ui.dungeonLevel": "Level {level}",

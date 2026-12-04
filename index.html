@@ -8,9 +8,11 @@
     </head>
     <body>
         <main id="game">
+            <!-- Primary ASCII dungeon viewport -->
             <canvas id="game-canvas"></canvas>
 
             <div id="game-ui">
+                <!-- World-space overlays positioned relative to tile coordinates -->
                 <div
                     id="world-overlays"
                     class="ui-layer"
@@ -23,6 +25,7 @@
                     ></div>
                 </div>
 
+                <!-- Screen-space HUD, panels, and modal dialogs -->
                 <div
                     id="screen-overlays"
                     class="ui-layer"
@@ -75,6 +78,7 @@
                         </button>
                     </div>
 
+                    <!-- Full-screen scrollable action log modal -->
                     <section
                         id="action-log-panel"
                         class="ui-overlay ui-interactive"
@@ -96,6 +100,7 @@
                         <div id="action-log-entries"></div>
                     </section>
 
+                    <!-- Modal prompt shown when bumping into a closed door -->
                     <section
                         id="door-collision-popup"
                         class="ui-overlay ui-interactive"
@@ -119,6 +124,7 @@
                 </div>
             </div>
 
+            <!-- Off-screen status element updated on log/error events -->
             <div id="status" hidden></div>
         </main>
 

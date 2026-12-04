@@ -1,5 +1,9 @@
 import { HealthComponent } from "../components/healthComponent.js";
 
+/**
+ * Applies damage from a periodic process tick to an entity's HealthComponent,
+ * passing the raw magnitude through InteractionResolver when available.
+ */
 function applyDamage({
     entity,
     interactionResolver,
@@ -24,9 +28,16 @@ function applyDamage({
         finalDamage = result.finalMagnitude;
     }
 
+    // Clamp health at 0 so periodic damage never drives current HP negative.
     health.current = Math.max(0, health.current - finalDamage);
 }
 
+/**
+ * Registers the built-in status/hazard process definitions ("poison" and "fire")
+ * on the given ProcessDefinitionRegistry.
+ *
+ * @param {import("./processDefinitionRegistry.js").ProcessDefinitionRegistry} registry - Target registry.
+ */
 export function registerStandardProcessDefinitions(registry) {
     registry.register({
         id: "poison",

@@ -1,4 +1,13 @@
+/**
+ * Computes line-of-sight and visible tile sets on the grid using Chebyshev
+ * range checks, Bresenham line traversal, and terrain vision opacity.
+ */
 export class PerceptionSystem {
+    /**
+     * @param {object} options
+     * @param {object} options.spatialIndex - Spatial index providing `world`.
+     * @param {object} options.terrainRegistry - Registry providing terrain vision properties.
+     */
     constructor({ spatialIndex, terrainRegistry }) {
         if (!spatialIndex || !terrainRegistry) {
             throw new TypeError(
@@ -11,6 +20,15 @@ export class PerceptionSystem {
         this.terrainRegistry = terrainRegistry;
     }
 
+    /**
+     * Determines whether `observer` can see `target` within `range` (Chebyshev
+     * distance) on the same z-level with unobstructed line of sight.
+     *
+     * @param {{x: number, y: number, z: number}} observer - Origin coordinates.
+     * @param {{x: number, y: number, z: number}} target - Target coordinates.
+     * @param {number} range - Non-negative integer sight radius.
+     * @returns {boolean}
+     */
     canSee(observer, target, range) {
         if (
             !observer ||
@@ -32,6 +50,14 @@ export class PerceptionSystem {
         return this.hasLineOfSight(observer, target);
     }
 
+    /**
+     * Returns the set of `"x,y,z"` tile keys visible to `observer` within
+     * the square bounding box of `range`.
+     *
+     * @param {{x: number, y: number, z: number}} observer - Origin coordinates.
+     * @param {number} range - Non-negative integer sight radius.
+     * @returns {Set<string>} Visible tile keys.
+     */
     getVisibleTiles(observer, range) {
         if (!observer || !Number.isInteger(range) || range < 0) {
             throw new TypeError("Invalid vision origin or range.");
@@ -56,6 +82,15 @@ export class PerceptionSystem {
         return visible;
     }
 
+    /**
+     * Checks unobstructed line of sight between `start` and `end` on the same
+     * depth, blocking diagonal steps pinched between two opaque tiles and
+     * intermediate opaque tiles while still allowing visibility of the `end` tile itself.
+     *
+     * @param {{x: number, y: number, z: number}} start - Origin coordinates.
+     * @param {{x: number, y: number, z: number}} end - Target coordinates.
+     * @returns {boolean}
+     */
     hasLineOfSight(start, end) {
         if (start.z !== end.z || !this.world.isInBounds(end.x, end.y, end.z)) {
             return false;
@@ -99,6 +134,15 @@ export class PerceptionSystem {
         return true;
     }
 
+    /**
+     * Returns true if `(x, y, z)` is out of bounds, has unknown terrain, or has
+     * vision opacity `>= 1`.
+     *
+     * @param {number} x - Tile x-coordinate.
+     * @param {number} y - Tile y-coordinate.
+     * @param {number} z - Dungeon level.
+     * @returns {boolean}
+     */
     isOpaque(x, y, z) {
         if (!this.world.isInBounds(x, y, z)) return true;
 
@@ -113,6 +157,16 @@ export class PerceptionSystem {
         return (terrain.vision?.opacity ?? 1) >= 1;
     }
 
+    /**
+     * Generates discrete grid coordinates from `(x0, y0)` to `(x1, y1)`
+     * inclusive using Bresenham's line algorithm.
+     *
+     * @param {number} x0 - Start x-coordinate.
+     * @param {number} y0 - Start y-coordinate.
+     * @param {number} x1 - End x-coordinate.
+     * @param {number} y1 - End y-coordinate.
+     * @returns {Array<{x: number, y: number}>}
+     */
     getLinePoints(x0, y0, x1, y1) {
         const points = [];
 
@@ -145,6 +199,14 @@ export class PerceptionSystem {
         return points;
     }
 
+    /**
+     * Formats coordinates into the canonical `"x,y,z"` tile key string.
+     *
+     * @param {number} x
+     * @param {number} y
+     * @param {number} [z=0]
+     * @returns {string}
+     */
     getTileKey(x, y, z = 0) {
         return `${x},${y},${z}`;
     }

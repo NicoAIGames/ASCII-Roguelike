@@ -2,6 +2,7 @@ import { PositionComponent } from "../components/positionComponent.js";
 import { EnemyComponent } from "../components/enemyComponent.js";
 import { HealthComponent } from "../components/healthComponent.js";
 
+// Cardinal directions first so BFS prefers orthogonal steps before diagonals.
 const DIRECTIONS = [
     { x: 0, y: -1 },
     { x: 1, y: 0 },
@@ -13,7 +14,15 @@ const DIRECTIONS = [
     { x: -1, y: -1 },
 ];
 
+/**
+ * Drives turn-based AI for aggressive enemies: tracking line-of-sight and last
+ * known player coordinates, opening closed doors along paths, pursuing via BFS,
+ * and executing adjacent melee attacks.
+ */
 export class EnemyAISystem {
+    /**
+     * @param {object} options - Required gameplay systems, registries, and AI tuning limits.
+     */
     constructor({
         entityManager,
         spatialIndex,
@@ -62,6 +71,13 @@ export class EnemyAISystem {
         this.lastKnownPlayerPositions = new Map();
     }
 
+    /**
+     * Processes one turn for every active aggressive enemy on the player's
+     * depth, sorted deterministically by ascending entity ID.
+     *
+     * @param {number} playerId - Entity ID of the player.
+     * @returns {Array<object>} Action logs produced by enemies that acted.
+     */
     takeTurns(playerId) {
         const player = this.entityManager.getEntity(playerId);
 
@@ -214,6 +230,15 @@ export class EnemyAISystem {
         return results;
     }
 
+    /**
+     * Runs a bounded breadth-first search from `start` toward `target` and
+     * returns the first `{x, y}` step along the shortest valid path, or null.
+     *
+     * @param {{x: number, y: number, z: number}} start - Enemy's current position.
+     * @param {{x: number, y: number}} target - Goal coordinates.
+     * @param {number} playerId - Player entity ID (allowed to occupy the target tile).
+     * @returns {{x: number, y: number}|null}
+     */
     findNextStep(start, target, playerId) {
         const key = (x, y) => `${x},${y}`;
 
@@ -254,6 +279,8 @@ export class EnemyAISystem {
 
                 const diagonal = direction.x !== 0 && direction.y !== 0;
 
+                // Disallow diagonal corner-cutting unless both adjacent cardinal tiles
+                // are freely traversable without needing to open a closed door.
                 if (diagonal) {
                     const horizontalClear = this.canEnter(
                         current.x + direction.x,
@@ -290,6 +317,17 @@ export class EnemyAISystem {
         return null;
     }
 
+    /**
+     * Checks whether `(x, y, z)` can be entered during pathfinding (optionally
+     * permitting closed doors and allowing the player's own tile as a goal).
+     *
+     * @param {number} x - Tile x-coordinate.
+     * @param {number} y - Tile y-coordinate.
+     * @param {number} z - Dungeon level.
+     * @param {number} playerId - Player entity ID.
+     * @param {boolean} [allowClosedDoor=false] - Whether closed doors count as traversable.
+     * @returns {boolean}
+     */
     canEnter(x, y, z, playerId, allowClosedDoor = false) {
         const world = this.spatialIndex.world;
 

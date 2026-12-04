@@ -1,4 +1,12 @@
+/**
+ * Translates an entity's effective speed and an action's AP cost/delay into
+ * continuous world-time durations (execution, recovery, and total elapsed time).
+ */
 export class ActionTimingResolver {
+    /**
+     * @param {import("./statResolver.js").StatResolver} statResolver - Resolver used to query effective `speed`.
+     * @param {number} [baseInterval=10] - Baseline world-time units for a standard 100-cost action at speed 1.
+     */
     constructor(statResolver, baseInterval = 10) {
         if (
             !statResolver ||
@@ -21,6 +29,13 @@ export class ActionTimingResolver {
         this.baseInterval = baseInterval;
     }
 
+    /**
+     * Resolves timing breakdown for `entity` performing an action described by `actionResult`.
+     *
+     * @param {object} entity - Actor entity with a speed stat.
+     * @param {object} actionResult - Action outcome containing `actionCost` and optional `executionDelay`.
+     * @returns {{speed: number, normalInterval: number, executionTime: number, recoveryTime: number, totalElapsedTime: number}}
+     */
     resolve(entity, actionResult) {
         if (!entity || typeof entity.getComponent !== "function") {
             throw new TypeError("A valid entity is required.");
@@ -47,6 +62,7 @@ export class ActionTimingResolver {
             );
         }
 
+        // Standard 100-AP action duration scales inversely with effective speed.
         const normalInterval = this.baseInterval / speed;
         const executionTime = executionDelay * normalInterval;
         const recoveryTime = (actionCost / 100) * normalInterval;
@@ -61,6 +77,12 @@ export class ActionTimingResolver {
         };
     }
 
+    /**
+     * Validates that a timing input is a non-negative finite number.
+     *
+     * @param {*} value - Value to validate.
+     * @param {string} name - Label used in error messages.
+     */
     validateTimeValue(value, name) {
         if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
             throw new RangeError(

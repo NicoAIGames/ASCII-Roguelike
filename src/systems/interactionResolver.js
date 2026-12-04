@@ -2,11 +2,30 @@ import { MaterialComponent } from "../components/materialComponent.js";
 import { InteractionModifierComponent } from "../components/interactionModifierComponent.js";
 import { MaterialProperties } from "../materials/materialProperties.js";
 
+/**
+ * Resolves the effective magnitude of an interaction (such as fire or poison
+ * damage) against a target by combining mass-weighted material modifier rules
+ * with entity-level InteractionModifierComponent rules.
+ */
 export class InteractionResolver {
+    /**
+     * @param {import("../materials/materialRegistry.js").MaterialRegistry} materialRegistry - Registry used to look up part material modifiers.
+     */
     constructor(materialRegistry) {
         this.materialRegistry = materialRegistry;
     }
 
+    /**
+     * Resolves an interaction against `target`, returning original, final,
+     * absorbed, and prevented magnitudes.
+     *
+     * @param {object} options
+     * @param {object} options.target - Target entity (or object with optional `getComponent`).
+     * @param {string} options.interactionType - Interaction identifier (e.g., `"fire_damage"`).
+     * @param {number} options.magnitude - Non-negative base magnitude before modifiers.
+     * @param {number} [options.temperatureC] - Optional ambient/target temperature for conditional rules.
+     * @returns {{interactionType: string, originalMagnitude: number, finalMagnitude: number, absorbedMagnitude: number, preventedMagnitude: number}}
+     */
     resolve({ target, interactionType, magnitude, temperatureC }) {
         if (!target) {
             throw new TypeError("An interaction target is required.");
@@ -39,6 +58,8 @@ export class InteractionResolver {
 
         const materialComponent = target.getComponent?.(MaterialComponent);
 
+        // When composed of materials, split the incoming magnitude across parts
+        // proportionally by mass fraction before applying entity-wide modifiers.
         if (materialComponent) {
             const properties = new MaterialProperties(
                 materialComponent,
@@ -90,6 +111,18 @@ export class InteractionResolver {
         };
     }
 
+    /**
+     * Filters `rules` to matching `interactionType` and conditions, sorts by
+     * ascending `priority`, and sequentially transforms `magnitude` while
+     * tracking absorbed and prevented amounts.
+     *
+     * @param {number} magnitude - Starting magnitude for this rule pass.
+     * @param {Array<object>} rules - Candidate modifier rules.
+     * @param {string} interactionType - Target interaction type.
+     * @param {object} context - Evaluation context (e.g., `temperatureC`).
+     * @param {object|null} [previousState=null] - Prior state to accumulate absorbed/prevented totals onto.
+     * @returns {{magnitude: number, absorbedMagnitude: number, preventedMagnitude: number}}
+     */
     applyRules(
         magnitude,
         rules,
@@ -146,6 +179,7 @@ export class InteractionResolver {
                 }
             }
 
+            // Prevented magnitude tracks any reduction not accounted for by absorption.
             const newlyAbsorbed = state.absorbedMagnitude - previousAbsorbed;
 
             state.preventedMagnitude += Math.max(
@@ -157,6 +191,14 @@ export class InteractionResolver {
         return state;
     }
 
+    /**
+     * Checks whether all constraints in `condition` (such as temperature bounds)
+     * are satisfied by `context`.
+     *
+     * @param {object} condition - Rule condition constraints.
+     * @param {object} context - Runtime context values.
+     * @returns {boolean}
+     */
     conditionMatches(condition, context) {
         if (
             condition.minTemperatureC !== undefined &&

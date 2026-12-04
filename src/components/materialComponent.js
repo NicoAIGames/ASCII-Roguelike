@@ -1,7 +1,16 @@
 import { Component } from "../ecs/component.js";
 import { requireNonEmptyString, requirePositive } from "./validation.js";
 
+/**
+ * Describes the physical material composition of an entity as one or more
+ * named structural parts measured by mass or volume.
+ */
 export class MaterialComponent extends Component {
+    /**
+     * Validates and stores the material parts making up an entity.
+     *
+     * @param {Array<{id: string, materialId: string, quantity: number, unit: ("mass"|"volume"), role?: string}>} parts - Non-empty list of material parts with unique `id`s.
+     */
     constructor(parts) {
         super();
 
@@ -44,6 +53,12 @@ export class MaterialComponent extends Component {
         });
     }
 
+    /**
+     * Filters composition parts matching a specific material identifier.
+     *
+     * @param {string} materialId - Material identifier to match.
+     * @returns {Array<Object>} Matching material part entries.
+     */
     getPartsByMaterial(materialId) {
         return this.parts.filter((part) => part.materialId === materialId);
     }

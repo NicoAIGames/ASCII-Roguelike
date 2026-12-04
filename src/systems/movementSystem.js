@@ -1,7 +1,19 @@
 import { MovementComponent } from "../components/movementComponent.js";
 import { PositionComponent } from "../components/positionComponent.js";
 
+/**
+ * Validates and executes single-tile entity movement across the grid world,
+ * checking movement mode compatibility, bounds, terrain passability, and
+ * emitting `"entity:moved"` events when an EventBus is supplied.
+ */
 export class MovementSystem {
+    /**
+     * @param {object} options
+     * @param {object} options.entityManager - Entity registry/manager.
+     * @param {object} options.spatialIndex - Spatial index backed by a GridWorld.
+     * @param {object} options.terrainRegistry - Terrain definitions registry.
+     * @param {object|null} [options.eventBus=null] - Optional event bus for movement notifications.
+     */
     constructor({
         entityManager,
         spatialIndex,
@@ -21,6 +33,16 @@ export class MovementSystem {
         this.eventBus = eventBus;
     }
 
+    /**
+     * Attempts to move `entityId` by `(dx, dy)` using either `options.mode` or
+     * the entity's current movement mode.
+     *
+     * @param {number} entityId - Moving entity ID.
+     * @param {number} dx - Horizontal step in {-1, 0, 1}.
+     * @param {number} dy - Vertical step in {-1, 0, 1}.
+     * @param {object} [options={}] - Optional overrides (e.g., `{ mode }`).
+     * @returns {object} Outcome containing `success`, positions, and `movementCost` or failure `reason`.
+     */
     moveEntity(entityId, dx, dy, options = {}) {
         if (
             !Number.isInteger(dx) ||
@@ -106,6 +128,8 @@ export class MovementSystem {
 
         const movementProperties = terrain.movement;
 
+        // "walk" relies on the primary `walkable` flag; specialized modes (e.g., swim/fly)
+        // must be explicitly listed in `allowedModes`.
         const canTraverse =
             mode === "walk"
                 ? movementProperties.walkable

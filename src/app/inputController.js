@@ -10,6 +10,7 @@ export function attachGameInput({
     onRender,
 }) {
     const handleKeyDown = (event) => {
+        // Non-gameplay screens only accept the menu-close shortcut.
         if (!screenController.isGameplayScreen()) {
             if (
                 keybindings.getActionForKey("ui", event.key) === "close_menu"
@@ -21,6 +22,7 @@ export function attachGameInput({
             return;
         }
 
+        // Modal door collision popup captures all keyboard input until dismissed.
         if (screenController.isDoorPopupOpen()) {
             const popupAction = keybindings.getActionForKey(
                 "doorPopup",
@@ -82,6 +84,7 @@ export function attachGameInput({
             return;
         }
 
+        // When awaiting a door direction, capture directional or cancel keys before normal movement.
         if (screenController.pendingDoorAction) {
             if (uiAction === "cancel") {
                 event.preventDefault();

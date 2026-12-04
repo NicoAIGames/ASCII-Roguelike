@@ -1,6 +1,7 @@
 import { TerrainRegistry } from "../world/terrainRegistry.js";
 import { EnemyArchetypeRegistry } from "../systems/enemyArchetypeRegistry.js";
 
+/** Default terrain JSON identifiers loaded at startup. */
 export const DEFAULT_TERRAIN_IDS = Object.freeze([
     "wall",
     "floor",
@@ -10,6 +11,7 @@ export const DEFAULT_TERRAIN_IDS = Object.freeze([
     "stairs_down",
 ]);
 
+/** Fetches terrain JSON definitions and registers them into a `TerrainRegistry`. */
 export async function loadTerrainRegistry(terrainIds = DEFAULT_TERRAIN_IDS) {
     const registry = new TerrainRegistry();
 
@@ -27,6 +29,7 @@ export async function loadTerrainRegistry(terrainIds = DEFAULT_TERRAIN_IDS) {
     return registry;
 }
 
+/** Fetches enemy archetype definitions and returns an `EnemyArchetypeRegistry`. */
 export async function loadEnemyArchetypes() {
     const response = await fetch("./src/data/enemies/basicEnemies.json");
 

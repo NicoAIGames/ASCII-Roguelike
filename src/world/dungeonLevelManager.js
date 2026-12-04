@@ -1,6 +1,15 @@
 import { normalizeSeed, deriveSeed } from "./seededRandom.js";
 
+/**
+ * Manages persistent dungeon floors across depths, deriving deterministic
+ * per-floor seeds and linking consecutive levels via staircase connections.
+ */
 export class DungeonLevelManager {
+    /**
+     * @param {object} options
+     * @param {number|string} options.worldSeed - Root seed for the entire dungeon run.
+     * @param {Function} options.createLevel - Factory callback producing a floor state.
+     */
     constructor({ worldSeed, createLevel }) {
         if (typeof createLevel !== "function") {
             throw new TypeError(
@@ -20,16 +29,22 @@ export class DungeonLevelManager {
         this.activeDepth = null;
     }
 
+    /** Returns the cached level for `depth`, or null if not yet generated. */
     getLevel(depth) {
         this.validateDepth(depth);
         return this.levels.get(depth) ?? null;
     }
 
+    /** Returns true if floor `depth` has already been generated and cached. */
     hasLevel(depth) {
         this.validateDepth(depth);
         return this.levels.has(depth);
     }
 
+    /**
+     * Retrieves floor `depth`, generating and linking any missing intermediate
+     * floors in ascending order so stair connections always have an upper partner.
+     */
     getOrCreateLevel(depth) {
         this.validateDepth(depth);
 
@@ -132,6 +147,9 @@ export class DungeonLevelManager {
         return requestedLevel;
     }
 
+    /**
+     * Links the downward stairs of `upperLevel` to the upward stairs of `lowerLevel`.
+     */
     connectLevels(upperLevel, lowerLevel) {
         const upperDepth = upperLevel.depth;
         const lowerDepth = lowerLevel.depth;
@@ -163,6 +181,7 @@ export class DungeonLevelManager {
         lowerLevel.stairLinks.up = connection;
     }
 
+    /** Returns the stair connection metadata in `direction` ("up" | "down") for `depth`. */
     getStairConnection(depth, direction) {
         this.validateDepth(depth);
 
@@ -181,6 +200,10 @@ export class DungeonLevelManager {
         return level.stairLinks[direction];
     }
 
+    /**
+     * Resolves the target floor depth and arrival tile coordinates for traveling
+     * along stairs in `direction` from `depth`, or null if unlinked.
+     */
     getStairDestination(depth, direction) {
         const connection = this.getStairConnection(depth, direction);
 
@@ -201,6 +224,7 @@ export class DungeonLevelManager {
         };
     }
 
+    /** Ensures floor `depth` exists, marks it as the active floor, and returns it. */
     activateLevel(depth) {
         const level = this.getOrCreateLevel(depth);
 
@@ -209,6 +233,7 @@ export class DungeonLevelManager {
         return level;
     }
 
+    /** Returns the currently active floor state, or null if none is active. */
     getActiveLevel() {
         if (this.activeDepth === null) {
             return null;
@@ -217,20 +242,24 @@ export class DungeonLevelManager {
         return this.levels.get(this.activeDepth) ?? null;
     }
 
+    /** Returns all generated floor depths sorted in ascending order. */
     getVisitedDepths() {
         return [...this.levels.keys()].sort((a, b) => a - b);
     }
 
+    /** Returns the number of floors generated and cached so far. */
     getVisitedLevelCount() {
         return this.levels.size;
     }
 
+    /** Ensures `depth` is a positive integer (>= 1). */
     validateDepth(depth) {
         if (!Number.isInteger(depth) || depth < 1) {
             throw new RangeError("Dungeon depth must be a positive integer.");
         }
     }
 
+    /** Verifies that a factory-created level includes a valid `GridWorld` and matching `SpatialIndex`. */
     validateGeneratedLevel(level) {
         if (!level || typeof level !== "object") {
             throw new TypeError("Level factory must return a level object.");

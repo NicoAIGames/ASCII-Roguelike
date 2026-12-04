@@ -4,6 +4,10 @@ import {
     requirePositive,
 } from "../components/validation.js";
 
+/**
+ * Supported strategies for combining a newly added process with an existing
+ * active process of the same type and stacking mode.
+ */
 export const PROCESS_STACKING_MODES = Object.freeze([
     "independent",
     "intensity",
@@ -31,6 +35,21 @@ export class ProcessStore {
         this.nextProcessId = 1;
     }
 
+    /**
+     * Adds a process instance or merges it into an existing matching process
+     * according to `stackingMode`. Returns a deep clone to prevent external mutation.
+     *
+     * @param {object} options - Process configuration.
+     * @param {string} options.type - Process type identifier.
+     * @param {string} [options.stackingMode="independent"] - How duplicates combine.
+     * @param {number} [options.intensity=1] - Non-negative process strength.
+     * @param {number|null} [options.duration=null] - Remaining duration, or null for indefinite.
+     * @param {*|null} [options.source=null] - Optional attribution metadata.
+     * @param {object} [options.parameters={}] - Process-specific parameter bag.
+     * @param {number|null} [options.updateInterval=null] - Override tick interval.
+     * @param {number|null} [options.nextUpdateTime=null] - Scheduled worldTime for next tick.
+     * @returns {object} Cloned copy of the resulting stored process.
+     */
     addProcess({
         type,
         stackingMode = "independent",
@@ -93,6 +112,7 @@ export class ProcessStore {
             return clone(incoming);
         }
 
+        // Stackable modes merge into the first matching process entry.
         const current = existing[0];
 
         switch (stackingMode) {
@@ -130,6 +150,12 @@ export class ProcessStore {
         return clone(current);
     }
 
+    /**
+     * Returns cloned copies of active processes, optionally filtered by `type`.
+     *
+     * @param {string|null} [type=null] - Optional process type filter.
+     * @returns {Array<object>} Cloned process objects.
+     */
     getProcesses(type = null) {
         const processes =
             type === null
@@ -139,15 +165,35 @@ export class ProcessStore {
         return clone(processes);
     }
 
+    /**
+     * Returns a cloned copy of a single process by ID, or null if not found.
+     *
+     * @param {string} id - Process ID.
+     * @returns {object|null} Cloned process or null.
+     */
     getProcess(id) {
         const process = this.processes.find((item) => item.id === id);
         return process ? clone(process) : null;
     }
 
+    /**
+     * Returns the internal mutable reference for a process ID, or null if not found.
+     * Intended for internal callers that need direct access without cloning overhead.
+     *
+     * @param {string} id - Process ID.
+     * @returns {object|null} Live process record or null.
+     */
     getProcessRef(id) {
         return this.processes.find((item) => item.id === id) ?? null;
     }
 
+    /**
+     * Validates and applies partial updates to a stored process by ID.
+     *
+     * @param {string} id - Process ID.
+     * @param {object} changes - Fields to update (`intensity`, `duration`, `parameters`, `updateInterval`, `nextUpdateTime`).
+     * @returns {boolean} True if the process existed and was updated.
+     */
     updateProcess(id, changes) {
         const process = this.processes.find((item) => item.id === id);
 
@@ -193,6 +239,12 @@ export class ProcessStore {
         return true;
     }
 
+    /**
+     * Removes a single process by ID.
+     *
+     * @param {string} id - Process ID.
+     * @returns {boolean} True if removed.
+     */
     removeProcess(id) {
         const index = this.processes.findIndex((item) => item.id === id);
 
@@ -202,6 +254,11 @@ export class ProcessStore {
         return true;
     }
 
+    /**
+     * Removes all processes, or only those matching `type` when provided.
+     *
+     * @param {string|null} [type=null] - Optional process type filter.
+     */
     clearProcesses(type = null) {
         if (type === null) {
             this.processes = [];
@@ -213,6 +270,11 @@ export class ProcessStore {
         );
     }
 
+    /**
+     * Whether the store currently holds zero processes.
+     *
+     * @returns {boolean}
+     */
     get isEmpty() {
         return this.processes.length === 0;
     }

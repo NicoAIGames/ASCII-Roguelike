@@ -1,6 +1,17 @@
 import { Component } from "../ecs/component.js";
 
+/**
+ * Tracks which locomotion modes an entity supports (e.g. `"walk"`, `"fly"`)
+ * and which mode is currently active.
+ */
 export class MovementComponent extends Component {
+    /**
+     * Creates a movement component.
+     *
+     * @param {Object} [options={}] - Movement configuration.
+     * @param {string[]} [options.modes=["walk"]] - Unique, non-empty list of supported movement mode names.
+     * @param {string} [options.currentMode] - Active mode (must exist in `modes`; defaults to `modes[0]`).
+     */
     constructor({ modes = ["walk"], currentMode = modes[0] } = {}) {
         super();
 
@@ -26,10 +37,22 @@ export class MovementComponent extends Component {
         this.currentMode = currentMode;
     }
 
+    /**
+     * Checks whether the entity supports the given movement mode.
+     *
+     * @param {string} mode - Movement mode name.
+     * @returns {boolean} True if `mode` is in `this.modes`.
+     */
     canUseMode(mode) {
         return this.modes.includes(mode);
     }
 
+    /**
+     * Switches the active movement mode if supported by this entity.
+     *
+     * @param {string} mode - Target movement mode name.
+     * @returns {boolean} True if the mode was valid and activated, false otherwise.
+     */
     setMode(mode) {
         if (!this.canUseMode(mode)) {
             return false;

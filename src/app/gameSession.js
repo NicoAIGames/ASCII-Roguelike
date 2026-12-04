@@ -12,12 +12,17 @@ import { DungeonLevelManager } from "../world/dungeonLevelManager.js";
 import { createDungeonLevel } from "../world/dungeonLevelFactory.js";
 import { createFloorContext } from "./floorContextFactory.js";
 
+/** Default player sight radius in tiles. */
 export const PLAYER_VISION_RANGE = 8;
 
 /**
  * Owns live game state, floor management, and player/enemy turn actions.
  */
 export class GameSession {
+    /**
+     * Initializes a new seeded run, generates floor 1, spawns the player in the
+     * starting room, and registers player turn actions.
+     */
     constructor({
         terrainRegistry,
         enemyArchetypeRegistry,
@@ -103,14 +108,17 @@ export class GameSession {
         this.registerPlayerActions();
     }
 
+    /** Translates a localization key using the session's `Translator`. */
     t(key, params = {}) {
         return this.translator.t(key, params);
     }
 
+    /** Translates `key` and forwards the resulting message to the `onLog` callback. */
     log(key, params = {}, options = {}) {
         this.onLog?.(this.t(key, params), options);
     }
 
+    /** Creates the floor-scoped gameplay systems for `level`. */
     buildFloorContext(level) {
         return createFloorContext({
             level,
@@ -124,6 +132,7 @@ export class GameSession {
         });
     }
 
+    /** Registers `"open_door"`, `"close_door"`, and `"move"` handlers on `PlayerActionSystem`. */
     registerPlayerActions() {
         this.playerActionSystem.registerAction(
             "open_door",
@@ -175,6 +184,7 @@ export class GameSession {
                     return target?.hasComponent(EnemyComponent);
                 });
 
+                // Bump-to-attack: stepping onto an enemy triggers melee combat instead of movement.
                 if (enemyId !== undefined) {
                     const result = this.activeContext.combatSystem.attack(
                         entity.id,
@@ -196,6 +206,7 @@ export class GameSession {
                         position.z,
                     );
 
+                // Bump-to-interact: stepping into a closed door delegates to the collision popup.
                 if (destinationTerrain === "door") {
                     return {
                         success: false,
@@ -230,10 +241,12 @@ export class GameSession {
         );
     }
 
+    /** Returns true while the player entity has positive health. */
     isPlayerAlive() {
         return this.player.getComponent(HealthComponent).isAlive;
     }
 
+    /** Runs one AI turn for all enemies on the active floor and logs player defeat. */
     advanceEnemiesAndCheckDefeat() {
         this.activeContext.enemyAISystem.takeTurns(this.player.id);
 
@@ -242,6 +255,10 @@ export class GameSession {
         }
     }
 
+    /**
+     * Executes a player movement or bump-attack step by `(dx, dy)` and
+     * advances enemy turns when the action succeeds.
+     */
     movePlayer(dx, dy) {
         if (!this.isPlayerAlive()) return false;
 
@@ -288,6 +305,10 @@ export class GameSession {
         return true;
     }
 
+    /**
+     * Executes `"open_door"` or `"close_door"` in direction `(dx, dy)` and
+     * advances enemy turns on success.
+     */
     executeDoorAction(actionId, dx, dy) {
         if (!this.isPlayerAlive()) return false;
 
@@ -323,6 +344,10 @@ export class GameSession {
         return true;
     }
 
+    /**
+     * Moves the player up or down staircases between consecutive dungeon floors,
+     * generating and initializing the destination floor if visited for the first time.
+     */
     changeFloor(direction) {
         if (!this.isPlayerAlive()) return false;
         if (direction !== "up" && direction !== "down") return false;
@@ -426,6 +451,7 @@ export class GameSession {
         return true;
     }
 
+    /** Dev helper: moves the player directly onto the nearest staircase on the active floor. */
     teleportToNearestStairs() {
         const playerPosition = this.player.getComponent(PositionComponent);
         const candidates = [];
@@ -474,6 +500,7 @@ export class GameSession {
         return true;
     }
 
+    /** Dev helper: toggles player damage immunity and returns the new state. */
     toggleInvulnerable() {
         this.devState.invulnerable = !this.devState.invulnerable;
         this.log(
@@ -486,6 +513,7 @@ export class GameSession {
         return this.devState.invulnerable;
     }
 
+    /** Dev helper: toggles full-map visibility and returns the new state. */
     toggleRevealAll() {
         this.devState.revealAll = !this.devState.revealAll;
         this.log(
@@ -496,6 +524,10 @@ export class GameSession {
         return this.devState.revealAll;
     }
 
+    /**
+     * Computes current line-of-sight, updates explored-tile memory, and returns
+     * all state required to render the dungeon, minimap, and HUD.
+     */
     getRenderSnapshot() {
         const playerPosition = this.player.getComponent(PositionComponent);
         const health = this.player.getComponent(HealthComponent);

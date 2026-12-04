@@ -8,7 +8,14 @@ const WALKABLE_TERRAINS = new Set([
     DUNGEON_TERRAIN.STAIRS_DOWN,
 ]);
 
+/**
+ * Validates generated dungeon floors for structural integrity: full room
+ * connectivity, stair placement/terrain alignment, and valid door framing.
+ */
 export class DungeonValidator {
+    /**
+     * Runs all structural checks on a generated floor and returns `{ valid, errors }`.
+     */
     validate({ world, rooms, stairs, depth } = {}) {
         const errors = [];
 
