@@ -1,0 +1,24 @@
+{
+    "id": "wood",
+    "name": "Wood",
+    "tags": ["organic", "plant-derived", "flammable", "porous"],
+    "physical": {
+        "densityKgPerM3": 600,
+        "hardness": 2,
+        "porosity": 0.5
+    },
+    "thermal": {
+        "specificHeatCapacityJPerKgK": 1700,
+        "conductivityWPerMK": 0.15,
+        "meltingPointC": null
+    },
+    "combustion": {
+        "flammability": 0.9,
+        "ignitionTemperatureC": 300,
+        "heatOfCombustionJPerKg": 16000000,
+        "smokeYield": 0.3
+    },
+    "electrical": {
+        "conductivitySPerM": 0.00000001
+    }
+}

@@ -1,0 +1,87 @@
+export class ActionLogPanel {
+    constructor({ panel, entriesElement, actionLog }) {
+        if (!panel || !entriesElement || !actionLog) {
+            throw new TypeError(
+                "ActionLogPanel requires a panel, entries element, and ActionLog.",
+            );
+        }
+
+        this.panel = panel;
+        this.entriesElement = entriesElement;
+        this.actionLog = actionLog;
+        this.isOpen = false;
+    }
+
+    open() {
+        this.render();
+        this.panel.hidden = false;
+        this.panel.setAttribute("aria-hidden", "false");
+        this.isOpen = true;
+    }
+
+    close() {
+        this.panel.hidden = true;
+        this.panel.setAttribute("aria-hidden", "true");
+        this.isOpen = false;
+    }
+
+    toggle() {
+        if (this.isOpen) {
+            this.close();
+        } else {
+            this.open();
+        }
+    }
+
+    render() {
+        this.entriesElement.replaceChildren();
+
+        const entries = this.actionLog.getEntries();
+
+        if (entries.length === 0) {
+            const emptyMessage = document.createElement("div");
+            emptyMessage.textContent = "No events recorded yet.";
+            emptyMessage.className = "action-log-message";
+            this.entriesElement.appendChild(emptyMessage);
+            return;
+        }
+
+        for (const entry of entries) {
+            const row = document.createElement("div");
+            row.className = "action-log-full-entry";
+
+            const realTime = document.createElement("div");
+            realTime.className = "action-log-time";
+            const timestamp = new Date(entry.timestamp);
+
+            realTime.textContent =
+                [
+                    timestamp.getFullYear(),
+                    String(timestamp.getMonth() + 1).padStart(2, "0"),
+                    String(timestamp.getDate()).padStart(2, "0"),
+                ].join("-") +
+                " " +
+                [
+                    String(timestamp.getHours()).padStart(2, "0"),
+                    String(timestamp.getMinutes()).padStart(2, "0"),
+                    String(timestamp.getSeconds()).padStart(2, "0"),
+                ].join(":");
+
+            const message = document.createElement("div");
+            message.className = "action-log-message";
+            message.textContent = entry.message;
+
+            const worldTime = document.createElement("div");
+            worldTime.className = "action-log-world-time";
+            worldTime.textContent =
+                entry.worldTime === null
+                    ? "World time: —"
+                    : `World time: ${entry.worldTime}`;
+
+            row.append(realTime, message, worldTime);
+            this.entriesElement.appendChild(row);
+        }
+
+        this.entriesElement.scrollTop = this.entriesElement.scrollHeight;
+    }
+}

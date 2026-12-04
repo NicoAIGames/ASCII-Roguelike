@@ -1,0 +1,12 @@
+{
+    "id": "wall",
+    "name": "Wall",
+    "movement": {
+        "walkable": false,
+        "cost": 1
+    },
+    "vision": {
+        "opacity": 1
+    },
+    "tags": ["solid", "structural"]
+}

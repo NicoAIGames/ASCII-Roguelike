@@ -1,0 +1,300 @@
+import { PositionComponent } from "../components/positionComponent.js";
+import { EnemyComponent } from "../components/enemyComponent.js";
+import { HealthComponent } from "../components/healthComponent.js";
+
+const DIRECTIONS = [
+    { x: 0, y: -1 },
+    { x: 1, y: 0 },
+    { x: 0, y: 1 },
+    { x: -1, y: 0 },
+    { x: 1, y: -1 },
+    { x: 1, y: 1 },
+    { x: -1, y: 1 },
+    { x: -1, y: -1 },
+];
+
+export class EnemyAISystem {
+    constructor({
+        entityManager,
+        spatialIndex,
+        movementSystem,
+        combatSystem,
+        doorSystem,
+        perceptionSystem,
+        terrainRegistry,
+        archetypeRegistry,
+        perceptionRange = 8,
+    }) {
+        if (
+            !entityManager ||
+            !spatialIndex ||
+            !movementSystem ||
+            !combatSystem ||
+            !doorSystem ||
+            !perceptionSystem ||
+            !terrainRegistry ||
+            !archetypeRegistry
+        ) {
+            throw new TypeError(
+                "EnemyAISystem requires all gameplay systems and registries.",
+            );
+        }
+
+        if (!Number.isInteger(perceptionRange) || perceptionRange < 1) {
+            throw new RangeError(
+                "Perception range must be a positive integer.",
+            );
+        }
+
+        this.entityManager = entityManager;
+        this.spatialIndex = spatialIndex;
+        this.movementSystem = movementSystem;
+        this.combatSystem = combatSystem;
+        this.doorSystem = doorSystem;
+        this.perceptionSystem = perceptionSystem;
+        this.terrainRegistry = terrainRegistry;
+        this.archetypeRegistry = archetypeRegistry;
+        this.perceptionRange = perceptionRange;
+
+        // Stores the last position at which each enemy saw the player.
+        this.lastKnownPlayerPositions = new Map();
+    }
+
+    takeTurns(playerId) {
+        const player = this.entityManager.getEntity(playerId);
+
+        if (!player || !player.active) return [];
+
+        const playerPosition = player.getComponent(PositionComponent);
+        const playerHealth = player.getComponent(HealthComponent);
+
+        if (!playerPosition || !playerHealth || !playerHealth.isAlive) {
+            return [];
+        }
+
+        const enemies = this.entityManager
+            .getEntitiesWith(PositionComponent, EnemyComponent)
+            .sort((a, b) => a.id - b.id);
+
+        const results = [];
+
+        for (const enemy of enemies) {
+            if (!playerHealth.isAlive) break;
+            if (!enemy.active) continue;
+
+            const enemyPosition = enemy.getComponent(PositionComponent);
+            const enemyComponent = enemy.getComponent(EnemyComponent);
+
+            const definition = this.archetypeRegistry.get(
+                enemyComponent.getArchetypeId(),
+            );
+
+            if (!definition || definition.behaviorId !== "aggressive") {
+                continue;
+            }
+
+            if (enemyPosition.z !== playerPosition.z) continue;
+
+            const canCurrentlySeePlayer = this.perceptionSystem.canSee(
+                enemyPosition,
+                playerPosition,
+                this.perceptionRange,
+            );
+
+            if (canCurrentlySeePlayer) {
+                this.lastKnownPlayerPositions.set(enemy.id, {
+                    x: playerPosition.x,
+                    y: playerPosition.y,
+                    z: playerPosition.z,
+                });
+            }
+
+            const rememberedPosition = this.lastKnownPlayerPositions.get(
+                enemy.id,
+            );
+
+            // An enemy that has never seen the player has no target.
+            if (!canCurrentlySeePlayer && !rememberedPosition) {
+                continue;
+            }
+
+            const targetPosition = canCurrentlySeePlayer
+                ? playerPosition
+                : rememberedPosition;
+
+            const distance = Math.max(
+                Math.abs(targetPosition.x - enemyPosition.x),
+                Math.abs(targetPosition.y - enemyPosition.y),
+            );
+
+            // Only attack the actual player when currently visible.
+            if (canCurrentlySeePlayer && distance === 1) {
+                results.push({
+                    enemyId: enemy.id,
+                    ...this.combatSystem.attack(enemy.id, player.id),
+                    action: "attack",
+                });
+
+                continue;
+            }
+
+            // The enemy reached the last known position but did not
+            // find the player. It has lost the trail.
+            if (!canCurrentlySeePlayer && distance === 0) {
+                this.lastKnownPlayerPositions.delete(enemy.id);
+
+                results.push({
+                    enemyId: enemy.id,
+                    action: "idle",
+                    reason: "lost_target",
+                });
+
+                continue;
+            }
+
+            const nextStep = this.findNextStep(
+                enemyPosition,
+                targetPosition,
+                player.id,
+            );
+
+            if (!nextStep) {
+                results.push({
+                    enemyId: enemy.id,
+                    action: "idle",
+                    reason: "no_path",
+                });
+
+                continue;
+            }
+
+            const dx = nextStep.x - enemyPosition.x;
+            const dy = nextStep.y - enemyPosition.y;
+
+            const nextTile = this.spatialIndex.world.getTile(
+                nextStep.x,
+                nextStep.y,
+                enemyPosition.z,
+            );
+
+            if (nextTile.terrainId === this.doorSystem.closedDoorTerrain) {
+                const doorResult = this.doorSystem.openDoor(enemy.id, dx, dy);
+
+                results.push({
+                    enemyId: enemy.id,
+                    action: "open_door",
+                    ...doorResult,
+                });
+
+                continue;
+            }
+
+            const movementResult = this.movementSystem.moveEntity(
+                enemy.id,
+                dx,
+                dy,
+            );
+
+            results.push({
+                enemyId: enemy.id,
+                action: "move",
+                ...movementResult,
+            });
+        }
+
+        return results;
+    }
+
+    findNextStep(start, target, playerId) {
+        const key = (x, y) => `${x},${y}`;
+
+        const targetKey = key(target.x, target.y);
+
+        const queue = [
+            {
+                x: start.x,
+                y: start.y,
+                firstStep: null,
+            },
+        ];
+
+        const visited = new Set([key(start.x, start.y)]);
+
+        for (let index = 0; index < queue.length; index++) {
+            const current = queue[index];
+
+            if (key(current.x, current.y) === targetKey) {
+                return current.firstStep;
+            }
+
+            for (const direction of DIRECTIONS) {
+                const x = current.x + direction.x;
+                const y = current.y + direction.y;
+                const nextKey = key(x, y);
+
+                if (visited.has(nextKey)) continue;
+
+                if (!this.canEnter(x, y, start.z, playerId, true)) {
+                    continue;
+                }
+
+                const diagonal = direction.x !== 0 && direction.y !== 0;
+
+                if (diagonal) {
+                    const horizontalClear = this.canEnter(
+                        current.x + direction.x,
+                        current.y,
+                        start.z,
+                        playerId,
+                        false,
+                    );
+
+                    const verticalClear = this.canEnter(
+                        current.x,
+                        current.y + direction.y,
+                        start.z,
+                        playerId,
+                        false,
+                    );
+
+                    if (!horizontalClear || !verticalClear) {
+                        continue;
+                    }
+                }
+
+                visited.add(nextKey);
+
+                queue.push({
+                    x,
+                    y,
+                    firstStep: current.firstStep ?? { x, y },
+                });
+            }
+        }
+
+        return null;
+    }
+
+    canEnter(x, y, z, playerId, allowClosedDoor = false) {
+        const world = this.spatialIndex.world;
+
+        if (!world.isInBounds(x, y, z)) return false;
+
+        const tile = world.getTile(x, y, z);
+
+        const isClosedDoor =
+            tile.terrainId === this.doorSystem.closedDoorTerrain;
+
+        if (isClosedDoor && !allowClosedDoor) return false;
+
+        const terrain = this.terrainRegistry.get(tile.terrainId);
+
+        if (!terrain || (!terrain.movement.walkable && !isClosedDoor)) {
+            return false;
+        }
+
+        const occupants = this.spatialIndex.getEntitiesAt(x, y, z);
+
+        return occupants.every((id) => id === playerId);
+    }
+}

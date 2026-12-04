@@ -1,0 +1,525 @@
+* {
+    box-sizing: border-box;
+}
+
+:root {
+    /* 0 = completely opaque, 1 = completely transparent. */
+    --hud-transparency: 0.38;
+
+    /* 1 = original brightness. Higher values are brighter. */
+    --game-brightness: 2;
+}
+
+html,
+body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #080808;
+    color: #ddd;
+    font-family: monospace;
+}
+
+#game {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+
+/* Main dungeon canvas. */
+#game-canvas {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+
+    width: 100%;
+    height: 100%;
+
+    background: #080808;
+    border: none;
+    filter: brightness(var(--game-brightness));
+}
+
+/* Root containing all visual game UI. */
+#game-ui {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+/* Both overlay layers cover the complete screen. */
+.ui-layer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+/* Base class for future UI elements. */
+.ui-overlay {
+    position: absolute;
+    pointer-events: none;
+}
+
+/* Interactive UI elements. */
+.ui-interactive {
+    pointer-events: auto;
+}
+
+/* Hidden compatibility element used by main.js. */
+#status[hidden] {
+    display: none;
+}
+
+/* Recent action log. */
+#recent-action-log {
+    position: absolute;
+    left: 20px;
+    bottom: 18px;
+
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 4px;
+
+    max-width: min(45vw, 520px);
+    overflow: hidden;
+
+    color: #f0f0e8;
+    font-size: 14px;
+    line-height: 1.35;
+
+    text-shadow:
+        -1px -1px 2px #000,
+        1px -1px 2px #000,
+        -1px 1px 2px #000,
+        1px 1px 2px #000,
+        0 0 5px #000;
+
+    pointer-events: none;
+}
+
+.action-log-entry {
+    overflow-wrap: anywhere;
+}
+
+/* Right-side screen controls. */
+#right-side-controls {
+    position: absolute;
+    top: 132px;
+    right: 18px;
+
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+}
+
+#right-side-controls button {
+    min-width: 135px;
+
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 18px;
+
+    padding: 10px 12px;
+
+    border: 1px solid #777;
+    border-radius: 3px;
+
+    background: rgba(12, 12, 12, 0.88);
+    color: #eee;
+
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+#right-side-controls button:hover {
+    background: rgba(65, 65, 65, 0.95);
+}
+
+#right-side-controls button span {
+    color: #aaa;
+    font-size: 12px;
+}
+
+/* Full-screen Action Log menu. */
+#action-log-panel {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+
+    display: flex;
+    flex-direction: column;
+
+    margin: 0;
+    padding: 28px 36px;
+
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+
+    background: #080808;
+    color: #eee;
+}
+
+#action-log-panel[hidden] {
+    display: none !important;
+}
+
+#action-log-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+
+    padding-bottom: 16px;
+    border-bottom: 1px solid #555;
+}
+
+#action-log-header h2 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: normal;
+}
+
+#close-action-log {
+    padding: 9px 18px;
+
+    border: 1px solid #777;
+    border-radius: 3px;
+
+    background: #181818;
+    color: #eee;
+
+    font: inherit;
+    cursor: pointer;
+}
+
+#close-action-log:hover {
+    background: #383838;
+}
+
+#action-log-entries {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+
+    padding-top: 16px;
+
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.action-log-full-entry {
+    display: grid;
+    grid-template-columns: 90px 1fr;
+    gap: 4px 12px;
+
+    padding-bottom: 8px;
+    border-bottom: 1px solid #292929;
+
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.action-log-time {
+    color: #999;
+    font-size: 12px;
+}
+
+.action-log-message {
+    color: #eee;
+    overflow-wrap: anywhere;
+}
+
+.action-log-world-time {
+    grid-column: 2;
+    color: #888;
+    font-size: 11px;
+}
+
+/* Hide gameplay-only UI while a menu is open. */
+#game-ui.menu-open #recent-action-log,
+#game-ui.menu-open #right-side-controls,
+#game-ui.menu-open #game-hud {
+    display: none;
+}
+
+/* Explored-area minimap. */
+#minimap {
+    position: absolute;
+    right: 18px;
+    bottom: 18px;
+
+    display: block;
+
+    width: min(280px, 32vw);
+    aspect-ratio: 7 / 4;
+    height: auto;
+
+    background: rgba(8, 8, 8, 0.92);
+    border: 1px solid #666;
+
+    pointer-events: none;
+}
+
+/* Hide the minimap while a full-screen menu is open. */
+#game-ui.menu-open #minimap {
+    display: none;
+}
+
+/* Main gameplay HUD. */
+#game-hud {
+    position: absolute;
+    top: 0;
+    left: 0;
+
+    width: 100%;
+    height: 116px;
+
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 15px;
+
+    padding: 14px 24px;
+
+    background: rgb(8 8 8 / calc(1 - var(--hud-transparency)));
+    border-bottom: 1px solid #444;
+
+    color: #eee;
+    pointer-events: none;
+}
+
+/* Dungeon name and floor. */
+#dungeon-info {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+}
+
+#dungeon-name {
+    margin: 0;
+    font-size: 20px;
+    font-weight: normal;
+}
+
+#dungeon-level {
+    color: #bbb;
+    font-size: 14px;
+}
+
+/* Player health display. */
+#health-display {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+
+    width: min(460px, 65vw);
+}
+
+#health-label {
+    color: #ddd;
+    font-size: 14px;
+    font-weight: bold;
+}
+
+#health-bar {
+    flex: 1;
+    height: 14px;
+
+    overflow: hidden;
+
+    background: #292929;
+    border: 1px solid #666;
+    border-radius: 2px;
+}
+
+#health-bar-fill {
+    width: 100%;
+    height: 100%;
+
+    background: #c93636;
+    transition: width 120ms ease;
+}
+
+#health-numbers {
+    min-width: 65px;
+
+    color: #eee;
+    font-size: 13px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Responsive HUD adjustments. */
+@media (max-width: 600px) {
+    #game-hud {
+        height: 108px;
+        padding: 12px 14px;
+    }
+
+    #dungeon-name {
+        font-size: 17px;
+    }
+
+    #health-display {
+        width: min(100%, 360px);
+    }
+
+    #right-side-controls {
+        top: 120px;
+    }
+}
+
+/* World-space door direction selector. */
+#door-direction-selector {
+    position: absolute;
+    z-index: 15;
+
+    display: grid;
+    grid-template-columns: repeat(3, 44px);
+    grid-template-rows: repeat(3, 44px);
+    gap: 3px;
+
+    width: max-content;
+    height: max-content;
+
+    /* The selector is visual only, never mouse-interactive. */
+    pointer-events: none;
+
+    /* Subtle text shadow keeps the indicators readable over terrain. */
+    filter: drop-shadow(0 2px 4px #000);
+}
+
+#door-direction-selector[hidden] {
+    display: none;
+}
+
+/* Direction indicators contain only arrows and numbers. */
+.door-direction-indicator,
+.door-direction-center {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+
+    width: 44px;
+    height: 44px;
+}
+
+/* No background, border, or button styling. */
+.door-direction-indicator {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 2px;
+
+    width: 44px;
+    height: 44px;
+    padding: 3px;
+
+    color: #fff;
+    font-family: monospace;
+
+    background: rgba(8, 8, 8, 0.58);
+    border: 1px solid rgba(210, 210, 210, 0.28);
+    border-radius: 4px;
+
+    text-shadow: 0 1px 3px #000;
+}
+
+.door-direction-arrow {
+    font-size: 21px;
+    line-height: 1;
+}
+
+.door-direction-key {
+    color: #fff;
+    font-size: 11px;
+    font-weight: bold;
+    line-height: 1;
+}
+
+/* Empty center cell leaves the player's actual @ visible. */
+.door-direction-center {
+    pointer-events: none;
+}
+
+/* Closed-door collision popup */
+#door-collision-popup {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(320px, calc(100vw - 32px));
+    padding: 20px;
+    background: rgba(12, 12, 12, 0.96);
+    border: 1px solid #777;
+    border-radius: 5px;
+    color: #eee;
+    box-shadow: 0 5px 24px rgba(0, 0, 0, 0.65);
+    z-index: 100;
+    pointer-events: auto;
+}
+
+#door-collision-popup[hidden] {
+    display: none !important;
+}
+
+#door-popup-title {
+    margin: 0 0 18px;
+    font-size: 17px;
+    font-weight: normal;
+    text-align: center;
+}
+
+#door-popup-options {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#door-popup-options button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 11px 13px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid #555;
+    border-radius: 3px;
+    color: #eee;
+    font-family: inherit;
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+}
+
+#door-popup-options button:hover,
+#door-popup-options button:focus-visible {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: #aaa;
+    outline: none;
+}
+
+#door-popup-options button span {
+    color: #aaa;
+    font-size: 12px;
+}

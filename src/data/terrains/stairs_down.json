@@ -1,0 +1,12 @@
+{
+    "id": "stairs_down",
+    "name": "Descending Stairs",
+    "movement": {
+        "walkable": true,
+        "cost": 1
+    },
+    "vision": {
+        "opacity": 0
+    },
+    "tags": ["stairs", "interactable"]
+}

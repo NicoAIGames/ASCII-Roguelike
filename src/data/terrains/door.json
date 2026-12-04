@@ -1,0 +1,12 @@
+{
+    "id": "door",
+    "name": "Closed Door",
+    "movement": {
+        "walkable": false,
+        "cost": 1
+    },
+    "vision": {
+        "opacity": 1
+    },
+    "tags": ["door", "interactable", "structural"]
+}

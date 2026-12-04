@@ -1,0 +1,67 @@
+import { PositionComponent } from "../components/positionComponent.js";
+import { IdentityComponent } from "../components/identityComponent.js";
+import { HealthComponent } from "../components/healthComponent.js";
+import { SpeedComponent } from "../components/speedComponent.js";
+import { ActionPointComponent } from "../components/actionPointComponent.js";
+import { CombatStatsComponent } from "../components/combatStatsComponent.js";
+import { EnemyComponent } from "../components/enemyComponent.js";
+import { MovementComponent } from "../components/movementComponent.js";
+
+export class EnemyFactory {
+    constructor(entityManager, archetypeRegistry) {
+        if (
+            !entityManager ||
+            typeof entityManager.createEntity !== "function"
+        ) {
+            throw new TypeError("A valid EntityManager is required.");
+        }
+
+        if (!archetypeRegistry || typeof archetypeRegistry.get !== "function") {
+            throw new TypeError("A valid EnemyArchetypeRegistry is required.");
+        }
+
+        this.entityManager = entityManager;
+        this.archetypeRegistry = archetypeRegistry;
+    }
+
+    createEnemy(archetypeId, x, y, z = 0) {
+        if (typeof archetypeId !== "string" || !archetypeId.trim()) {
+            throw new TypeError(
+                "Enemy archetype ID must be a non-empty string.",
+            );
+        }
+
+        const definition = this.archetypeRegistry.get(archetypeId);
+
+        if (!definition) {
+            throw new Error(`Unknown enemy archetype: ${archetypeId}`);
+        }
+
+        // Construct components before creating the entity.
+        // Invalid input therefore cannot leave an incomplete entity behind.
+        const components = [
+            new PositionComponent(x, y, z),
+            new IdentityComponent({
+                name: definition.name,
+                description: definition.description,
+                tags: definition.tags,
+            }),
+            new MovementComponent({
+                modes: ["walk"],
+            }),
+            new HealthComponent(definition.maxHealth, definition.maxHealth),
+            new SpeedComponent(definition.speed),
+            new ActionPointComponent(100),
+            new CombatStatsComponent({ damageDice: definition.damageDice }),
+            new EnemyComponent(definition.id),
+        ];
+
+        const entity = this.entityManager.createEntity(definition.name);
+
+        for (const component of components) {
+            entity.addComponent(component);
+        }
+
+        return entity;
+    }
+}

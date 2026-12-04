@@ -1,0 +1,25 @@
+{
+    "id": "steel",
+    "name": "Steel",
+    "tags": ["metal", "rigid", "conductive", "non-flammable"],
+    "physical": {
+        "densityKgPerM3": 7850,
+        "hardness": 4,
+        "porosity": 0
+    },
+    "thermal": {
+        "specificHeatCapacityJPerKgK": 500,
+        "conductivityWPerMK": 45,
+        "meltingPointC": 1450
+    },
+    "combustion": {
+        "flammability": 0,
+        "ignitionTemperatureC": null,
+        "heatOfCombustionJPerKg": null,
+        "smokeYield": 0
+    },
+    "electrical": {
+        "conductivitySPerM": 6000000
+    },
+    "interactionModifiers": []
+}

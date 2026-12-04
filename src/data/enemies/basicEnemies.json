@@ -1,0 +1,32 @@
+[
+    {
+        "id": "cave_rat",
+        "name": "Cave Rat",
+        "description": "A small, aggressive rodent adapted to life underground.",
+        "glyph": "r",
+        "maxHealth": 6,
+        "speed": 1.2,
+        "damageDice": {
+            "count": 1,
+            "sides": 3,
+            "bonus": 0
+        },
+        "behaviorId": "aggressive",
+        "tags": ["animal", "small", "vermin"]
+    },
+    {
+        "id": "cave_bat",
+        "name": "Cave Bat",
+        "description": "A restless bat that navigates dark underground passages.",
+        "glyph": "b",
+        "maxHealth": 4,
+        "speed": 1.5,
+        "damageDice": {
+            "count": 1,
+            "sides": 2,
+            "bonus": 0
+        },
+        "behaviorId": "aggressive",
+        "tags": ["animal", "flying", "small"]
+    }
+]

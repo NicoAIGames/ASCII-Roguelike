@@ -1,0 +1,12 @@
+{
+    "id": "floor",
+    "name": "Floor",
+    "movement": {
+        "walkable": true,
+        "cost": 1
+    },
+    "vision": {
+        "opacity": 0
+    },
+    "tags": ["walkable", "interior"]
+}

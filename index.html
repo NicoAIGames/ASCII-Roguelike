@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Traditional Roguelike</title>
+        <link rel="stylesheet" href="./style.css" />
+    </head>
+    <body>
+        <main id="game">
+            <canvas id="game-canvas"></canvas>
+
+            <div id="game-ui">
+                <div
+                    id="world-overlays"
+                    class="ui-layer"
+                    aria-label="World overlays"
+                >
+                    <div
+                        id="door-direction-selector"
+                        aria-label="Door direction selector"
+                        hidden
+                    ></div>
+                </div>
+
+                <div
+                    id="screen-overlays"
+                    class="ui-layer"
+                    aria-label="Screen overlays"
+                >
+                    <header id="game-hud" class="ui-overlay">
+                        <div id="dungeon-info">
+                            <h1 id="dungeon-name">Dungeon</h1>
+                            <span id="dungeon-level">Level 1</span>
+                        </div>
+
+                        <div id="health-display">
+                            <span id="health-label">HP</span>
+
+                            <div
+                                id="health-bar"
+                                role="progressbar"
+                                aria-label="Player health"
+                                aria-valuemin="0"
+                                aria-valuemax="20"
+                                aria-valuenow="20"
+                            >
+                                <div id="health-bar-fill"></div>
+                            </div>
+
+                            <span id="health-numbers">20 / 20</span>
+                        </div>
+                    </header>
+
+                    <div
+                        id="recent-action-log"
+                        class="ui-overlay"
+                        aria-live="polite"
+                        aria-label="Recent game events"
+                    ></div>
+
+                    <canvas
+                        id="minimap"
+                        class="ui-overlay"
+                        aria-label="Minimap showing explored areas"
+                    ></canvas>
+
+                    <div id="right-side-controls" class="ui-overlay">
+                        <button id="settings-button" class="ui-interactive">
+                            Settings <span>F1</span>
+                        </button>
+
+                        <button id="action-log-button" class="ui-interactive">
+                            Action Log <span>L</span>
+                        </button>
+                    </div>
+
+                    <section
+                        id="action-log-panel"
+                        class="ui-overlay ui-interactive"
+                        aria-label="Full action log"
+                        aria-hidden="true"
+                        hidden
+                    >
+                        <header id="action-log-header">
+                            <h2>Action Log</h2>
+                            <button
+                                id="close-action-log"
+                                aria-label="Return to gameplay"
+                            >
+                                Back
+                            </button>
+                        </header>
+
+                        <div id="action-log-entries"></div>
+                    </section>
+
+                    <section
+                        id="door-collision-popup"
+                        class="ui-overlay ui-interactive"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="door-popup-title"
+                        hidden
+                    >
+                        <h2 id="door-popup-title">The door is closed.</h2>
+
+                        <div id="door-popup-options">
+                            <button id="door-popup-open" type="button">
+                                Open <span>O</span>
+                            </button>
+
+                            <button id="door-popup-kick" type="button">
+                                Kick <span>K</span>
+                            </button>
+                        </div>
+                    </section>
+                </div>
+            </div>
+
+            <div id="status" hidden></div>
+        </main>
+
+        <script type="module" src="./main.js"></script>
+    </body>
+</html>
