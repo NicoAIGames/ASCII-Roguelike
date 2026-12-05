@@ -14,7 +14,9 @@ import {
     getLevelUpAttributeCost,
     getXpRequiredForNextLevel,
     computeLuckDropSurvivalChance,
+    computeLuckLootSpawnChance,
     computeLuckLootQualityBonus,
+    getItemRankDoubleAtLuck,
     computeDerivedAttributeStats,
     computeHitChance,
     resolveMitigatedDamage,
@@ -61,7 +63,7 @@ test("Point-buy costs escalate in Character Creation while level-ups stay 1:1 an
     assert.ok(
         computeLuckDropSurvivalChance(100) > computeLuckDropSurvivalChance(1),
     );
-    assert.ok(computeLuckDropSurvivalChance(10000) <= 0.96);
+    assert.ok(computeLuckDropSurvivalChance(10000) <= 0.98);
     assert.ok(computeLuckLootQualityBonus(50) > computeLuckLootQualityBonus(5));
 });
 
@@ -172,4 +174,47 @@ test("Out-of-combat Constitution regen heals 0 at CON 0, 1 at CON 1, compounds 1
         random: () => 0.1,
     });
     assert.equal(healed, 3);
+});
+
+test("Shared decade-doubling Luck scale governs drop chances and distinct spawn chances across item ranks", () => {
+    assert.equal(getItemRankDoubleAtLuck("weak"), 10);
+    assert.equal(getItemRankDoubleAtLuck("basic"), 100);
+    assert.equal(getItemRankDoubleAtLuck("quality"), 1000);
+    assert.equal(getItemRankDoubleAtLuck(3), 10000);
+
+    // Weak rank: 2x at 10 Luck, ~4x (pretty much every time) at 100 Luck.
+    const weakDrop0 = computeLuckDropSurvivalChance(0, { tier: "weak" });
+    const weakDrop10 = computeLuckDropSurvivalChance(10, { tier: "weak" });
+    const weakDrop100 = computeLuckDropSurvivalChance(100, { tier: "weak" });
+    assert.ok(Math.abs(weakDrop10 - weakDrop0 * 2) < 1e-9);
+    assert.ok(weakDrop100 >= 0.98);
+
+    // Basic rank: 2x at 100 Luck, 4x at 1000 Luck.
+    const basicDrop0 = computeLuckDropSurvivalChance(0, { tier: "basic" });
+    const basicDrop100 = computeLuckDropSurvivalChance(100, { tier: "basic" });
+    const basicDrop1000 = computeLuckDropSurvivalChance(1000, { tier: "basic" });
+    assert.ok(Math.abs(basicDrop100 - basicDrop0 * 2) < 1e-9);
+    assert.ok(Math.abs(basicDrop1000 - basicDrop0 * 4) < 1e-9);
+
+    // Quality (next) rank: 2x at 1000 Luck, 4x at 10000 Luck, 8x at 100000 Luck.
+    const qualDrop0 = computeLuckDropSurvivalChance(0, { tier: "quality" });
+    const qualDrop1000 = computeLuckDropSurvivalChance(1000, { tier: "quality" });
+    const qualDrop10000 = computeLuckDropSurvivalChance(10000, { tier: "quality" });
+    const qualDrop100000 = computeLuckDropSurvivalChance(100000, { tier: "quality" });
+    assert.ok(Math.abs(qualDrop1000 - qualDrop0 * 2) < 1e-9);
+    assert.ok(Math.abs(qualDrop10000 - qualDrop0 * 4) < 1e-9);
+    assert.ok(Math.abs(qualDrop100000 - qualDrop0 * 8) < 1e-9);
+
+    // Higher ranks are harder to drop at baseline; deeper floors & tougher enemies scale odds up.
+    assert.ok(weakDrop0 > basicDrop0 && basicDrop0 > qualDrop0);
+    assert.ok(
+        computeLuckDropSurvivalChance(0, { tier: "quality", depth: 5, enemyDifficulty: 2 }) >
+            qualDrop0,
+    );
+
+    // Spawn chances differ from drop chances at baseline but follow the same decade-doubling Luck scale.
+    const basicSpawn0 = computeLuckLootSpawnChance(0, { tier: "basic" });
+    const basicSpawn100 = computeLuckLootSpawnChance(100, { tier: "basic" });
+    assert.notEqual(basicSpawn0, basicDrop0);
+    assert.ok(Math.abs(basicSpawn100 - basicSpawn0 * 2) < 1e-9);
 });

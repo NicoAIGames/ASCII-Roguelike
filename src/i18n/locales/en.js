@@ -114,7 +114,7 @@ export const EN_MESSAGES = Object.freeze({
     "attr.charisma": "Charisma",
     "attr.charismaDesc": "NPC & social interactions",
     "attr.luck": "Luck",
-    "attr.luckDesc": "Logarithmic enemy gear quality & drop survival",
+    "attr.luckDesc": "Scales item spawn, drop odds & healing test luck (2x per 10x Luck)",
     "ui.previewLuck": "Loot Drop Bonus",
 
     "skill.ironSkin": "Iron Skin",

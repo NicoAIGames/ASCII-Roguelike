@@ -273,9 +273,13 @@ export class GameSession {
             const def = this.enemyArchetypeRegistry.get(
                 enemyComp.getArchetypeId(),
             );
+            const enemyDifficulty = def?.xpReward
+                ? Math.max(1, def.xpReward / 15)
+                : 1;
             this.lootSystem.populateHumanoidGear(enemy, {
                 lootProfile: def?.lootProfile ?? "weak",
                 depth: level.depth,
+                enemyDifficulty,
                 playerLuck,
                 random: this.combatRandom,
             });
@@ -325,14 +329,21 @@ export class GameSession {
         return markers;
     }
 
-    /** Rolls item survival via Luck and drops surviving enemy gear at `position`. */
-    handleEnemyLootDrops(heldItems, position, enemyName) {
+    /** Rolls item survival via Luck, depth, and enemy difficulty on defeated enemies. */
+    handleEnemyLootDrops(
+        heldItems,
+        position,
+        enemyName,
+        { enemyDifficulty = 1 } = {},
+    ) {
         if (!heldItems || heldItems.length === 0 || !position) return;
 
         const playerLuck =
             this.statResolver.getEffectiveAttributes(this.player).luck ?? 0;
         const { dropped } = this.lootSystem.rollEnemyDrops(heldItems, {
             playerLuck,
+            depth: this.activeLevel.depth,
+            enemyDifficulty,
             random: this.combatRandom,
         });
 
@@ -1147,6 +1158,11 @@ export class GameSession {
                         result.targetDrops,
                         result.targetPosition,
                         result.targetName,
+                        {
+                            enemyDifficulty: result.targetXpReward
+                                ? Math.max(1, result.targetXpReward / 15)
+                                : 1,
+                        },
                     );
                     this.awardXp(result.targetXpReward ?? 0);
                 } else {

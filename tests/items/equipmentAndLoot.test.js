@@ -103,29 +103,41 @@ test("EquipmentSystem equips 10 rings, enforces Strength requirements, and appli
     assert.equal(blocked.reason, "strength_too_low");
 });
 
-test("LootSystem gears weak/basic humanoids and scales drop survival logarithmically with Luck", () => {
+test("LootSystem gears weak/basic humanoids with independent spawn vs drop tests per item rank", () => {
     const statResolver = new StatResolver();
     const equipmentSystem = new EquipmentSystem(statResolver);
     const lootSystem = new LootSystem(equipmentSystem);
 
-    const dummyItems = Array.from({ length: 10 }, () =>
+    const weakItems = Array.from({ length: 10 }, () =>
         createItemInstance("goblin_shiv"),
     );
 
-    // At 0 Luck and roll=0.70, base 65% destroys all items; at Luck 100 (~86%), roll=0.70 survives.
-    const lowLuckDrops = lootSystem.rollEnemyDrops(dummyItems, {
+    // Weak rank: 0 Luck (25%) fails at roll=0.40; 10 Luck (50%) & 100 Luck (98%) succeed at roll=0.40.
+    const lowLuckWeak = lootSystem.rollEnemyDrops(weakItems, {
         playerLuck: 0,
-        random: () => 0.7,
+        random: () => 0.4,
     });
-    assert.equal(lowLuckDrops.dropped.length, 0);
-    assert.equal(lowLuckDrops.destroyedCount, 10);
+    assert.equal(lowLuckWeak.dropped.length, 0);
+    assert.equal(lowLuckWeak.destroyedCount, 10);
 
-    const highLuckDrops = lootSystem.rollEnemyDrops(dummyItems, {
-        playerLuck: 100,
-        random: () => 0.7,
+    const tenLuckWeak = lootSystem.rollEnemyDrops(weakItems, {
+        playerLuck: 10,
+        random: () => 0.4,
     });
-    assert.equal(highLuckDrops.dropped.length, 10);
-    assert.equal(highLuckDrops.destroyedCount, 0);
+    assert.equal(tenLuckWeak.dropped.length, 10);
+
+    // Mixed ranks on one enemy: basic item (15% at 0 Luck vs 30% at 100 Luck) tested independently per item.
+    const mixedHeld = [
+        createItemInstance("goblin_shiv"),
+        createItemInstance("rusty_shortsword"),
+    ];
+    const mixedDropsAt100 = lootSystem.rollEnemyDrops(mixedHeld, {
+        playerLuck: 100,
+        random: () => 0.4,
+    });
+    // At 100 Luck & roll=0.40: weak drops (98% > 0.40), basic does not (30% < 0.40).
+    assert.equal(mixedDropsAt100.dropped.length, 1);
+    assert.equal(mixedDropsAt100.dropped[0].tier, "weak");
 
     // Stolen/picked ground items never suffer drop destruction even at 0 Luck & roll 0.99.
     const stolenItem = createItemInstance("goblin_shiv");

@@ -4,7 +4,7 @@ import { RING_SLOT_IDS, getCompatibleSlotIds } from "../items/equipmentSlots.js"
 import { createItemInstance } from "../items/itemDefinitions.js";
 import {
     computeLuckDropSurvivalChance,
-    computeLuckLootQualityBonus,
+    computeLuckLootSpawnChance,
 } from "./attributeRules.js";
 
 const WEAK_WEAPONS = ["cracked_club", "goblin_shiv"];
@@ -74,13 +74,15 @@ export class LootSystem {
 
     /**
      * Generates and equips starting gear on a humanoid `enemy` based on its
-     * `lootProfile` (`"weak"` or `"basic"`), dungeon `depth`, and `playerLuck`.
+     * `lootProfile` (`"weak"` or `"basic"`), dungeon `depth`, `enemyDifficulty`,
+     * and `playerLuck` via `computeLuckLootSpawnChance` (independent of drop odds).
      */
     populateHumanoidGear(
         enemy,
         {
             lootProfile = "weak",
             depth = 1,
+            enemyDifficulty = 1,
             playerLuck = 0,
             random = Math.random,
         } = {},
@@ -97,14 +99,26 @@ export class LootSystem {
             return;
         }
 
-        const luckQuality = computeLuckLootQualityBonus(playerLuck);
-        const depthBonus = Math.min(0.25, Math.max(0, (depth - 1) * 0.04));
-        const upgradeRoll = random();
+        const weakSpawnChance = computeLuckLootSpawnChance(playerLuck, {
+            tier: "weak",
+            depth,
+            enemyDifficulty,
+        });
+        const basicSpawnChance = computeLuckLootSpawnChance(playerLuck, {
+            tier: "basic",
+            depth,
+            enemyDifficulty,
+        });
+        const qualitySpawnChance = computeLuckLootSpawnChance(playerLuck, {
+            tier: "quality",
+            depth,
+            enemyDifficulty,
+        });
 
         if (lootProfile === "weak") {
-            // Weak mobs mostly have 1–2 crude items, occasionally upgrading to basic.
+            // Weak mobs carry a weak/basic weapon and separately test weak/basic armor spawn.
             const weaponId =
-                upgradeRoll < 0.15 + luckQuality + depthBonus
+                random() < basicSpawnChance
                     ? pickOne(BASIC_WEAPONS, random)
                     : pickOne(WEAK_WEAPONS, random);
 
@@ -112,9 +126,9 @@ export class LootSystem {
             inventory.addItem(weapon);
             this.equipmentSystem.equipFromInventory(enemy, weapon.instanceId);
 
-            if (random() < 0.5 + luckQuality * 0.5) {
+            if (random() < weakSpawnChance) {
                 const armorId =
-                    random() < 0.12 + luckQuality + depthBonus
+                    random() < basicSpawnChance
                         ? pickOne(BASIC_ARMOR, random)
                         : pickOne(WEAK_ARMOR, random);
                 const armor = createItemInstance(armorId);
@@ -130,9 +144,7 @@ export class LootSystem {
 
         // Basic / stronger humanoids carry a weapon + 1–2 armor pieces + optional extra item.
         const weaponPool =
-            random() < 0.18 + luckQuality + depthBonus
-                ? QUALITY_WEAPONS
-                : BASIC_WEAPONS;
+            random() < qualitySpawnChance ? QUALITY_WEAPONS : BASIC_WEAPONS;
         const primaryWeapon = createItemInstance(pickOne(weaponPool, random));
         inventory.addItem(primaryWeapon);
         const weaponEquip = this.equipmentSystem.equipFromInventory(
@@ -147,19 +159,19 @@ export class LootSystem {
             this.equipmentSystem.equipFromInventory(enemy, fallback.instanceId);
         }
 
-        const armorSlotsTarget = random() < 0.65 + luckQuality ? 2 : 1;
+        const armorSlotsTarget = random() < basicSpawnChance * 2 ? 2 : 1;
         for (let i = 0; i < armorSlotsTarget; i++) {
             const gearPool =
-                random() < 0.2 + luckQuality + depthBonus
-                    ? QUALITY_GEAR
-                    : BASIC_ARMOR;
+                random() < qualitySpawnChance ? QUALITY_GEAR : BASIC_ARMOR;
             const piece = createItemInstance(pickOne(gearPool, random));
             inventory.addItem(piece);
             this.equipmentSystem.equipFromInventory(enemy, piece.instanceId);
         }
 
-        if (random() < 0.45 + luckQuality * 0.5) {
-            inventory.addItem(createItemInstance(pickOne(EXTRA_BAG_LOOT, random)));
+        if (random() < weakSpawnChance) {
+            inventory.addItem(
+                createItemInstance(pickOne(EXTRA_BAG_LOOT, random)),
+            );
         }
     }
 
@@ -344,27 +356,41 @@ export class LootSystem {
     }
 
     /**
-     * Rolls each held item for survival against destruction on enemy death,
-     * boosted logarithmically by `playerLuck`. Looted/stolen items
-     * (`skipDropDestruction === true`) always drop intact.
+     * Rolls each held item independently for survival against destruction on enemy
+     * death based on its rank (`tier`), dungeon `depth`, `enemyDifficulty`, and
+     * `playerLuck`. Looted/stolen items (`skipDropDestruction === true`) always drop intact.
      */
     rollEnemyDrops(
         heldItems,
-        { playerLuck = 0, baseSurvivalChance = 0.65, random = Math.random } = {},
+        {
+            playerLuck = 0,
+            depth = 1,
+            enemyDifficulty = 1,
+            baseSurvivalChance = null,
+            random = Math.random,
+        } = {},
     ) {
         if (!Array.isArray(heldItems) || heldItems.length === 0) {
             return { dropped: [], destroyedCount: 0 };
         }
 
-        const survivalChance = computeLuckDropSurvivalChance(
-            playerLuck,
-            baseSurvivalChance,
-        );
         const dropped = [];
         let destroyedCount = 0;
 
         for (const item of heldItems) {
-            if (item.skipDropDestruction || random() < survivalChance) {
+            if (item.skipDropDestruction) {
+                dropped.push(item);
+                continue;
+            }
+            const survivalChance = computeLuckDropSurvivalChance(playerLuck, {
+                tier: item.tier ?? "basic",
+                depth,
+                enemyDifficulty,
+                ...(baseSurvivalChance !== null
+                    ? { baseChance: baseSurvivalChance }
+                    : {}),
+            });
+            if (random() < survivalChance) {
                 dropped.push(item);
             } else {
                 destroyedCount += 1;

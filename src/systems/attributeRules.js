@@ -71,22 +71,125 @@ export function getXpRequiredForNextLevel(level) {
     return Math.max(10, Math.round(25 * Math.pow(level, 1.5)));
 }
 
+export const ITEM_RANK_ORDER = Object.freeze({
+    weak: 0,
+    basic: 1,
+    quality: 2,
+});
+
+const ITEM_RANK_BASE_DROP_CHANCE = Object.freeze([0.25, 0.15, 0.06]);
+const ITEM_RANK_BASE_SPAWN_CHANCE = Object.freeze([0.45, 0.18, 0.08]);
+
 /**
- * Logarithmic drop survival chance in `[0.05, 0.96]` boosted by Luck.
+ * Resolves a numeric tier rank index (`0` = weak, `1` = basic, `2` = quality, ...).
  */
-export function computeLuckDropSurvivalChance(luck = 0, baseChance = 0.65) {
-    const safeLuck = Math.max(0, luck);
-    return Math.min(
-        0.96,
-        Math.max(0.05, baseChance + 0.045 * Math.log1p(safeLuck)),
-    );
+export function getItemRankIndex(tierOrRank = "basic") {
+    if (typeof tierOrRank === "number" && Number.isFinite(tierOrRank)) {
+        return Math.max(0, Math.floor(tierOrRank));
+    }
+    return ITEM_RANK_ORDER[tierOrRank] ?? 1;
 }
 
 /**
- * Logarithmic Luck bonus shifting spawned enemy equipment quality upward.
+ * Returns the Luck threshold at which `tierOrRank` reaches a `2x` multiplier
+ * (`10` for weak, `100` for basic, `1000` for quality, and `10^(rank+1)` generally).
+ */
+export function getItemRankDoubleAtLuck(tierOrRank = "basic") {
+    const rankIndex = getItemRankIndex(tierOrRank);
+    return 10 * Math.pow(10, rankIndex);
+}
+
+/**
+ * Shared decade-doubling Luck multiplier:
+ * - Scales from `1x` at `luck = 0` to `2x` at `luck = doubleAtLuck`.
+ * - Past `doubleAtLuck`, doubles on every 10x increase in Luck
+ *   (`4x` at `10 * doubleAtLuck`, `8x` at `100 * doubleAtLuck`, etc.).
+ */
+export function computeDecadeDoublingLuckMultiplier(
+    luck = 0,
+    doubleAtLuck = 100,
+) {
+    const safeLuck = Math.max(0, luck);
+    const threshold = Math.max(1, doubleAtLuck);
+    if (safeLuck <= threshold) {
+        return 1 + safeLuck / threshold;
+    }
+    return 2 * Math.pow(2, Math.log10(safeLuck / threshold));
+}
+
+function getBaseChanceFromTable(
+    table,
+    tierOrRank = "basic",
+    { depth = 1, enemyDifficulty = 1 } = {},
+) {
+    const rankIndex = getItemRankIndex(tierOrRank);
+    const base =
+        rankIndex < table.length
+            ? table[rankIndex]
+            : table[table.length - 1] *
+              Math.pow(0.4, rankIndex - (table.length - 1));
+    const contextScale =
+        1 +
+        Math.max(0, depth - 1) * 0.03 +
+        Math.max(0, enemyDifficulty - 1) * 0.05;
+    return base * contextScale;
+}
+
+/**
+ * Computes enemy item drop chance in `[0.01, 0.98]` using the shared
+ * decade-doubling Luck scale (`2x` weak at 10 Luck / `4x` at 100 Luck,
+ * `2x` basic at 100 Luck, `2x` next rank at 1000 Luck, etc.).
+ * Higher item ranks are harder to drop; enemy difficulty and depth scale odds.
+ */
+export function computeLuckDropSurvivalChance(luck = 0, options = {}) {
+    const opts =
+        typeof options === "number" ? { baseChance: options } : (options ?? {});
+    const tier = opts.tier ?? "basic";
+    const depth = opts.depth ?? 1;
+    const enemyDifficulty = opts.enemyDifficulty ?? 1;
+    const base =
+        opts.baseChance ??
+        getBaseChanceFromTable(ITEM_RANK_BASE_DROP_CHANCE, tier, {
+            depth,
+            enemyDifficulty,
+        });
+    const multiplier = computeDecadeDoublingLuckMultiplier(
+        luck,
+        getItemRankDoubleAtLuck(tier),
+    );
+    return Math.min(0.98, Math.max(0.01, base * multiplier));
+}
+
+/**
+ * Computes enemy item spawn chance on generation in `[0.01, 0.98]`, using
+ * an independent spawn base probability table and the shared decade-doubling Luck scale.
+ */
+export function computeLuckLootSpawnChance(luck = 0, options = {}) {
+    const opts = options ?? {};
+    const tier = opts.tier ?? "weak";
+    const depth = opts.depth ?? 1;
+    const enemyDifficulty = opts.enemyDifficulty ?? 1;
+    const base =
+        opts.baseChance ??
+        getBaseChanceFromTable(ITEM_RANK_BASE_SPAWN_CHANCE, tier, {
+            depth,
+            enemyDifficulty,
+        });
+    const multiplier = computeDecadeDoublingLuckMultiplier(
+        luck,
+        getItemRankDoubleAtLuck(tier),
+    );
+    return Math.min(0.98, Math.max(0.01, base * multiplier));
+}
+
+/**
+ * Net bonus chance above baseline for `quality` gear spawns driven by Luck.
  */
 export function computeLuckLootQualityBonus(luck = 0) {
-    return 0.06 * Math.log1p(Math.max(0, luck));
+    return (
+        computeLuckLootSpawnChance(luck, { tier: "quality" }) -
+        ITEM_RANK_BASE_SPAWN_CHANCE[2]
+    );
 }
 
 /**
@@ -193,7 +296,7 @@ export function computeDerivedAttributeStats(
         regenDelayTurns,
         regenAmount,
         socialBonus: cha,
-        dropSurvivalBonus: 0.045 * Math.log1p(lck),
+        dropSurvivalBonus: computeDecadeDoublingLuckMultiplier(lck, 100) - 1,
         lootQualityBonus: computeLuckLootQualityBonus(lck),
     };
 }
@@ -237,11 +340,7 @@ export function resolveMitigatedDamage({
  * @returns {number} Non-clamped probability multiplier (`>= 1`).
  */
 export function computeRegenLuckMultiplier(luck = 0) {
-    const safeLuck = Math.max(0, luck);
-    if (safeLuck <= 1000) {
-        return 1 + safeLuck / 1000;
-    }
-    return Math.pow(2, Math.log10(safeLuck) - 2);
+    return computeDecadeDoublingLuckMultiplier(luck, 1000);
 }
 
 /**
