@@ -138,12 +138,10 @@ export class GameSession {
             ),
         );
         this.player.addComponent(new MovementComponent({ modes: ["walk"] }));
-        this.player.addComponent(
-            new AttributeComponent({
-                ...DEFAULT_PLAYER_BASE_ATTRIBUTES,
-                ...(this.characterConfig.attributes ?? {}),
-            }),
-        );
+        const initialAttributes = this.characterConfig.attributes
+            ? this.characterConfig.attributes
+            : DEFAULT_PLAYER_BASE_ATTRIBUTES;
+        this.player.addComponent(new AttributeComponent(initialAttributes));
         this.player.addComponent(new StatModifierComponent());
         this.player.addComponent(new SpeedComponent(1));
         this.player.addComponent(new ActionPointComponent(100));

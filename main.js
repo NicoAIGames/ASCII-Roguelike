@@ -60,6 +60,37 @@ function collectElements() {
         characterCreationBackButton: document.getElementById(
             "character-creation-back",
         ),
+        openRaceMenuButton: document.getElementById("open-race-menu-button"),
+        openClassMenuButton: document.getElementById("open-class-menu-button"),
+        openAttributesMenuButton: document.getElementById(
+            "open-attributes-menu-button",
+        ),
+        attributesSelectionBadge: document.getElementById(
+            "attributes-selection-badge",
+        ),
+        raceSelectionScreen: document.getElementById("race-selection-screen"),
+        raceSelectionBackButton: document.getElementById("race-selection-back"),
+        classSelectionScreen: document.getElementById("class-selection-screen"),
+        classSelectionBackButton: document.getElementById(
+            "class-selection-back",
+        ),
+        attributeAllocationScreen: document.getElementById(
+            "attribute-allocation-screen",
+        ),
+        attributeAllocationBackButton: document.getElementById(
+            "attribute-allocation-back",
+        ),
+        attributePointsRemaining: document.getElementById(
+            "attribute-points-remaining",
+        ),
+        attributeBalancedButton: document.getElementById(
+            "attribute-balanced-button",
+        ),
+        attributeResetButton: document.getElementById("attribute-reset-button"),
+        attributeAllocationList: document.getElementById(
+            "attribute-allocation-list",
+        ),
+        attributePreviewGrid: document.getElementById("attribute-preview-grid"),
         startRunButton: document.getElementById("start-run-button"),
         runSummaryScreen: document.getElementById("run-summary-screen"),
         runSummaryContent: document.getElementById("run-summary-content"),

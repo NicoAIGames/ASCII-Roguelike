@@ -4,6 +4,7 @@ import { DoorDirectionSelector } from "../ui/doorDirectionSelector.js";
 import { MobileControls } from "../ui/mobileControls.js";
 import { MobileMenuPanel } from "../ui/mobileMenuPanel.js";
 import { RunSummaryPanel } from "../ui/runSummaryPanel.js";
+import { AttributeAllocationPanel } from "../ui/attributeAllocationPanel.js";
 import { FullscreenController } from "./fullscreenController.js";
 import { computeViewportProfile } from "./viewportProfile.js";
 
@@ -11,6 +12,9 @@ import { computeViewportProfile } from "./viewportProfile.js";
 export const GAME_SCREENS = Object.freeze({
     MAIN_MENU: "main_menu",
     CHARACTER_CREATION: "character_creation",
+    RACE_CREATION: "race_creation",
+    CLASS_CREATION: "class_creation",
+    ATTRIBUTE_CREATION: "attribute_creation",
     GAMEPLAY: "gameplay",
     ACTION_LOG: "action_log",
     SETTINGS: "settings",
@@ -81,6 +85,19 @@ export class ScreenController {
                       onMainMenu: () => this.onReturnToMainMenu?.(),
                   })
                 : null;
+
+        this.attributeAllocationPanel = elements.attributeAllocationList
+            ? new AttributeAllocationPanel({
+                  pointsElement: elements.attributePointsRemaining,
+                  listElement: elements.attributeAllocationList,
+                  previewElement: elements.attributePreviewGrid,
+                  resetButton: elements.attributeResetButton,
+                  balancedButton: elements.attributeBalancedButton,
+                  translator,
+                  onChange: () => this.refreshCreationBadges(),
+              })
+            : null;
+        this.refreshCreationBadges();
 
         this.mobileControls = null;
         this.mobileMenuPanel = null;
@@ -263,6 +280,12 @@ export class ScreenController {
             startGameButton,
             characterCreationBackButton,
             startRunButton,
+            openRaceMenuButton,
+            openClassMenuButton,
+            openAttributesMenuButton,
+            raceSelectionBackButton,
+            classSelectionBackButton,
+            attributeAllocationBackButton,
         } = this.elements;
 
         startGameButton?.addEventListener("click", () => {
@@ -273,8 +296,36 @@ export class ScreenController {
             this.showMainMenu();
         });
 
+        openRaceMenuButton?.addEventListener("click", () => {
+            this.setScreen(GAME_SCREENS.RACE_CREATION);
+            raceSelectionBackButton?.focus();
+        });
+
+        openClassMenuButton?.addEventListener("click", () => {
+            this.setScreen(GAME_SCREENS.CLASS_CREATION);
+            classSelectionBackButton?.focus();
+        });
+
+        openAttributesMenuButton?.addEventListener("click", () => {
+            this.attributeAllocationPanel?.render();
+            this.setScreen(GAME_SCREENS.ATTRIBUTE_CREATION);
+            attributeAllocationBackButton?.focus();
+        });
+
+        raceSelectionBackButton?.addEventListener("click", () => {
+            this.showCharacterCreation();
+        });
+
+        classSelectionBackButton?.addEventListener("click", () => {
+            this.showCharacterCreation();
+        });
+
+        attributeAllocationBackButton?.addEventListener("click", () => {
+            this.showCharacterCreation();
+        });
+
         startRunButton?.addEventListener("click", () => {
-            this.onStartNewRun?.({});
+            this.onStartNewRun?.(this.getCharacterConfig());
         });
 
         settingsButton?.addEventListener("click", () => {
@@ -394,27 +445,53 @@ export class ScreenController {
         this.actionLog.add(message, options);
     }
 
+    /** Returns the active Character Creation build configuration for starting a run. */
+    getCharacterConfig() {
+        return {
+            attributes: this.attributeAllocationPanel
+                ? this.attributeAllocationPanel.getAttributes()
+                : undefined,
+        };
+    }
+
+    /** Updates summary badges shown on Character Creation submenu buttons. */
+    refreshCreationBadges() {
+        if (
+            this.elements.attributesSelectionBadge &&
+            this.attributeAllocationPanel
+        ) {
+            this.elements.attributesSelectionBadge.textContent =
+                this.attributeAllocationPanel.getSummaryLabel();
+        }
+    }
+
     /** Transitions the UI to `screen`, toggling gameplay HUD visibility and overlays. */
     setScreen(screen) {
         this.currentScreen = screen;
         const isGameplay = screen === GAME_SCREENS.GAMEPLAY;
-        const { mainMenuScreen, characterCreationScreen } = this.elements;
+        const {
+            mainMenuScreen,
+            characterCreationScreen,
+            raceSelectionScreen,
+            classSelectionScreen,
+            attributeAllocationScreen,
+        } = this.elements;
 
         this.elements.gameUI.classList.toggle("menu-open", !isGameplay);
 
-        if (mainMenuScreen) {
-            const isMainMenu = screen === GAME_SCREENS.MAIN_MENU;
-            mainMenuScreen.hidden = !isMainMenu;
-            mainMenuScreen.setAttribute("aria-hidden", String(!isMainMenu));
-        }
+        const staticScreens = [
+            [GAME_SCREENS.MAIN_MENU, mainMenuScreen],
+            [GAME_SCREENS.CHARACTER_CREATION, characterCreationScreen],
+            [GAME_SCREENS.RACE_CREATION, raceSelectionScreen],
+            [GAME_SCREENS.CLASS_CREATION, classSelectionScreen],
+            [GAME_SCREENS.ATTRIBUTE_CREATION, attributeAllocationScreen],
+        ];
 
-        if (characterCreationScreen) {
-            const isCharCreation = screen === GAME_SCREENS.CHARACTER_CREATION;
-            characterCreationScreen.hidden = !isCharCreation;
-            characterCreationScreen.setAttribute(
-                "aria-hidden",
-                String(!isCharCreation),
-            );
+        for (const [screenId, element] of staticScreens) {
+            if (!element) continue;
+            const visible = screen === screenId;
+            element.hidden = !visible;
+            element.setAttribute("aria-hidden", String(!visible));
         }
 
         if (screen === GAME_SCREENS.RUN_SUMMARY) {
@@ -477,6 +554,15 @@ export class ScreenController {
 
     /** Handles `close_menu` (Escape) without entering unstarted or dead runs. */
     handleBackShortcut() {
+        if (
+            this.currentScreen === GAME_SCREENS.RACE_CREATION ||
+            this.currentScreen === GAME_SCREENS.CLASS_CREATION ||
+            this.currentScreen === GAME_SCREENS.ATTRIBUTE_CREATION
+        ) {
+            this.showCharacterCreation();
+            return;
+        }
+
         if (this.currentScreen === GAME_SCREENS.CHARACTER_CREATION) {
             this.showMainMenu();
             return;

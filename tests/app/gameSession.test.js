@@ -446,3 +446,24 @@ test("GameSession logs attack misses and applies custom attributes to HP and spe
     assert.ok(logs.includes("You miss the Cave Rat."));
     assert.ok(logs.includes("The Cave Rat attacks you, but misses."));
 });
+
+test("GameSession preserves exact 0-rank neglected attributes from characterConfig", () => {
+    const { session } = createTestSession({
+        characterConfig: {
+            attributes: {
+                strength: 4,
+                constitution: 0,
+                toughness: 0,
+                dexterity: 1,
+                intelligence: 0,
+                willpower: 0,
+                charisma: 0,
+            },
+        },
+    });
+
+    const summary = session.getRunSummary();
+    assert.equal(session.player.getComponent(HealthComponent).maximum, 10);
+    assert.equal(summary.characterConfig.attributes.strength, 4);
+    assert.equal(summary.characterConfig.attributes.constitution, 0);
+});

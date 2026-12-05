@@ -264,11 +264,59 @@
 
                             <div class="menu-card-body">
                                 <p
-                                    class="menu-placeholder-note"
+                                    class="menu-subtitle-note"
                                     data-i18n="ui.characterCreationPlaceholder"
                                 >
-                                    Race, class, and attribute choices will be added here soon.
+                                    Customize your build below before entering the dungeon.
                                 </p>
+
+                                <div class="creation-option-list">
+                                    <button
+                                        id="open-race-menu-button"
+                                        class="creation-option-btn"
+                                        type="button"
+                                    >
+                                        <span data-i18n="ui.race">Race</span>
+                                        <span
+                                            id="race-selection-badge"
+                                            class="creation-option-badge"
+                                            data-i18n="ui.comingSoon"
+                                        >
+                                            Coming Soon
+                                        </span>
+                                    </button>
+
+                                    <button
+                                        id="open-class-menu-button"
+                                        class="creation-option-btn"
+                                        type="button"
+                                    >
+                                        <span data-i18n="ui.class">Class</span>
+                                        <span
+                                            id="class-selection-badge"
+                                            class="creation-option-badge"
+                                            data-i18n="ui.comingSoon"
+                                        >
+                                            Coming Soon
+                                        </span>
+                                    </button>
+
+                                    <button
+                                        id="open-attributes-menu-button"
+                                        class="creation-option-btn"
+                                        type="button"
+                                    >
+                                        <span data-i18n="ui.attributes">
+                                            Attributes
+                                        </span>
+                                        <span
+                                            id="attributes-selection-badge"
+                                            class="creation-option-badge"
+                                        >
+                                            Allocated
+                                        </span>
+                                    </button>
+                                </div>
                             </div>
 
                             <footer class="menu-card-footer">
@@ -281,6 +329,130 @@
                                     Start New Run
                                 </button>
                             </footer>
+                        </div>
+                    </section>
+
+                    <!-- Race selection submenu overlay. -->
+                    <section
+                        id="race-selection-screen"
+                        class="ui-overlay ui-interactive full-screen-menu"
+                        aria-label="Race"
+                        aria-hidden="true"
+                        hidden
+                    >
+                        <div class="menu-card">
+                            <header class="menu-card-header">
+                                <h2 data-i18n="ui.race">Race</h2>
+                                <button
+                                    id="race-selection-back"
+                                    class="menu-secondary-btn"
+                                    type="button"
+                                    data-i18n="ui.back"
+                                >
+                                    Back
+                                </button>
+                            </header>
+                            <div class="menu-card-body">
+                                <p
+                                    class="menu-placeholder-note"
+                                    data-i18n="ui.racePlaceholder"
+                                >
+                                    Races will be designed and unlocked here next.
+                                </p>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- Class selection submenu overlay. -->
+                    <section
+                        id="class-selection-screen"
+                        class="ui-overlay ui-interactive full-screen-menu"
+                        aria-label="Class"
+                        aria-hidden="true"
+                        hidden
+                    >
+                        <div class="menu-card">
+                            <header class="menu-card-header">
+                                <h2 data-i18n="ui.class">Class</h2>
+                                <button
+                                    id="class-selection-back"
+                                    class="menu-secondary-btn"
+                                    type="button"
+                                    data-i18n="ui.back"
+                                >
+                                    Back
+                                </button>
+                            </header>
+                            <div class="menu-card-body">
+                                <p
+                                    class="menu-placeholder-note"
+                                    data-i18n="ui.classPlaceholder"
+                                >
+                                    Classes will be designed and unlocked here next.
+                                </p>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- Attribute point-buy submenu overlay. -->
+                    <section
+                        id="attribute-allocation-screen"
+                        class="ui-overlay ui-interactive full-screen-menu"
+                        aria-label="Attributes"
+                        aria-hidden="true"
+                        hidden
+                    >
+                        <div class="menu-card menu-card-wide">
+                            <header class="menu-card-header">
+                                <h2 data-i18n="ui.attributes">Attributes</h2>
+                                <button
+                                    id="attribute-allocation-back"
+                                    class="menu-secondary-btn"
+                                    type="button"
+                                    data-i18n="ui.done"
+                                >
+                                    Done
+                                </button>
+                            </header>
+
+                            <div class="menu-card-body">
+                                <div class="attribute-toolbar">
+                                    <div
+                                        id="attribute-points-remaining"
+                                        class="attribute-points-remaining"
+                                    >
+                                        Points Remaining: 0 / 7
+                                    </div>
+                                    <div class="attribute-presets">
+                                        <button
+                                            id="attribute-balanced-button"
+                                            class="menu-secondary-btn is-compact"
+                                            type="button"
+                                            data-i18n="ui.balanced"
+                                        >
+                                            Balanced (All 1)
+                                        </button>
+                                        <button
+                                            id="attribute-reset-button"
+                                            class="menu-secondary-btn is-compact"
+                                            type="button"
+                                            data-i18n="ui.reset"
+                                        >
+                                            Reset (0)
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div
+                                    id="attribute-allocation-list"
+                                    class="attribute-list"
+                                ></div>
+
+                                <div
+                                    id="attribute-preview-grid"
+                                    class="attribute-preview-grid"
+                                ></div>
+                            </div>
                         </div>
                     </section>
 
