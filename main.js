@@ -71,6 +71,7 @@ function collectElements() {
         doorCollisionPopup: document.getElementById("door-collision-popup"),
         doorPopupOpenButton: document.getElementById("door-popup-open"),
         doorPopupKickButton: document.getElementById("door-popup-kick"),
+        doorPopupCancelButton: document.getElementById("door-popup-cancel"),
         mobileControlsElement: document.getElementById("mobile-controls"),
         mobileDpadElement: document.getElementById("mobile-dpad"),
         mobileContextActionsElement: document.getElementById(

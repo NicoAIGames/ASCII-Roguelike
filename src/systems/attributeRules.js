@@ -283,7 +283,7 @@ export function computeDerivedAttributeStats(
     const cha = Math.max(0, attributes.charisma ?? 0);
     const lck = Math.max(0, attributes.luck ?? 0);
 
-    const maxHealth = Math.max(1, Math.round(10 + 5 * con));
+    const maxHealth = Math.max(1, Math.round(50 + 10 * con));
     const regenDelayTurns = con <= 0 ? null : Math.max(1, 11 - Math.floor(con));
     const regenAmount =
         con <= 0 ? 0 : 1 + Math.floor(Math.max(0, con - 10) / 5);
@@ -375,7 +375,10 @@ export function getRegenStepSuccessChance(
 
     const baseSuccess = 0.25 * Math.pow(0.5, stepIndex - 1);
     const ranksPastUnlock = Math.max(0, conRank - (stepIndex + 1));
-    const difficultyMultiplier = Math.pow(0.99, ranksPastUnlock / 5);
+    // Logarithmic-hyperbolic diminishing returns: ~1% failure relief at +5 CON,
+    // slowing sharply at high CON while still contributing and staying < 100%.
+    const relief = (0.01 / Math.LN2) * Math.log1p(ranksPastUnlock / 5);
+    const difficultyMultiplier = 1 / (1 + relief);
     const chanceWithCon = 1 - (1 - baseSuccess) * difficultyMultiplier;
 
     return applyLuckProbabilityCurve(chanceWithCon, luck, 1000);

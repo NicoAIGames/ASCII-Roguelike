@@ -140,9 +140,13 @@ export class CombatSystem {
         const attackerStats = attacker.getComponent(CombatStatsComponent);
         const dice = overrideDice ?? attackerStats.getDamageDice();
         const damageRoll = this.rollDamage(dice);
+        const damageMultiplier = attackerStats.damageMultiplier ?? 1;
         const rawDamage = Math.max(
             0,
-            damageRoll.total + attackerCombat.physicalDamageBonus,
+            Math.round(
+                (damageRoll.total + attackerCombat.physicalDamageBonus) *
+                    damageMultiplier,
+            ),
         );
 
         const mitigatedDamage = resolveMitigatedDamage({

@@ -83,6 +83,7 @@ function createFakeDomControllerEnv() {
         doorCollisionPopup: createFakeElement("div"),
         doorPopupOpenButton: createFakeElement("button"),
         doorPopupKickButton: createFakeElement("button"),
+        doorPopupCancelButton: createFakeElement("button"),
         mainMenuScreen: createFakeElement("section"),
         startGameButton: createFakeElement("button"),
         characterCreationScreen: createFakeElement("section"),
@@ -233,6 +234,32 @@ test("ScreenController wires Start Game -> Start New Run, ground banner count vs
         controller.startDoorDirectionSelection("open_door");
         assert.deepEqual(openedDoors, [{ actionId: "open_door", dx: 1, dy: 0 }]);
         assert.equal(controller.pendingDoorAction, null);
+
+        // Mobile action log uses 1s timed duration; door collision popup blocks mobile D-pad moves and Cancel closes it.
+        assert.equal(controller.actionLog.timedDurationMs, 1000);
+        let movedWhilePopupOpen = 0;
+        controller.connectSession({
+            session: {
+                getAvailableContextActions: () => ({}),
+                prepareMovePlayer: () => ({ accepted: false }),
+                movePlayer: () => {
+                    movedWhilePopupOpen += 1;
+                    return true;
+                },
+                waitTurn: () => {
+                    movedWhilePopupOpen += 1;
+                    return true;
+                },
+            },
+            onRender: () => {},
+        });
+        controller.openDoorCollisionPopup(1, 0);
+        assert.equal(controller.isDoorPopupOpen(), true);
+        controller.mobileControls.onDirection(1, 0);
+        controller.mobileControls.onWait();
+        assert.equal(movedWhilePopupOpen, 0);
+        elements.doorPopupCancelButton.click();
+        assert.equal(controller.isDoorPopupOpen(), false);
     } finally {
         globalThis.document = previousDocument;
         globalThis.window = previousWindow;
@@ -290,7 +317,7 @@ test("MobileControls updates pickup label, hides door buttons when popup open, a
         assert.equal(openDoorButton.hidden, true);
         assert.equal(closeDoorButton.hidden, true);
         assert.equal(pickupButton.hidden, false);
-        assert.equal(pickupButton.textContent, "Pick up item Rusty Shortsword");
+        assert.equal(pickupButton.textContent, "Pick up Rusty Shortsword");
 
         controls.update({
             canPickup: true,

@@ -28,6 +28,7 @@ export class CombatStatsComponent extends Component {
         minDamageOnHit = 1,
         meleeStrengthScale = 1,
         rangedDexScale = 0,
+        damageMultiplier = 1,
         isRanged = false,
     } = {}) {
         super();
@@ -41,6 +42,7 @@ export class CombatStatsComponent extends Component {
             minDamageOnHit,
             meleeStrengthScale,
             rangedDexScale,
+            damageMultiplier,
         })) {
             if (typeof value !== "number" || !Number.isFinite(value)) {
                 throw new TypeError(`${name} must be a finite number.`);
@@ -53,6 +55,10 @@ export class CombatStatsComponent extends Component {
             );
         }
 
+        if (damageMultiplier <= 0) {
+            throw new RangeError("damageMultiplier must be positive.");
+        }
+
         this.toHitBonus = toHitBonus;
         this.evasionBonus = evasionBonus;
         this.flatArmor = flatArmor;
@@ -60,6 +66,7 @@ export class CombatStatsComponent extends Component {
         this.minDamageOnHit = minDamageOnHit;
         this.meleeStrengthScale = meleeStrengthScale;
         this.rangedDexScale = rangedDexScale;
+        this.damageMultiplier = damageMultiplier;
         this.isRanged = Boolean(isRanged);
     }
 

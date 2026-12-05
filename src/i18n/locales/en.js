@@ -102,7 +102,7 @@ export const EN_MESSAGES = Object.freeze({
     "attr.strength": "Strength",
     "attr.strengthDesc": "Melee physical damage & carry weight",
     "attr.constitution": "Constitution",
-    "attr.constitutionDesc": "Max HP (10 + 5×CON), regen delay & poison resist",
+    "attr.constitutionDesc": "Max HP (50 + 10×CON), regen delay & poison resist",
     "attr.toughness": "Toughness",
     "attr.toughnessDesc": "Base flat/% armor & armor effectiveness",
     "attr.dexterity": "Dexterity",
@@ -142,7 +142,7 @@ export const EN_MESSAGES = Object.freeze({
 
     "ui.groundSingle": "Ground: [{glyph}] {name}",
     "ui.groundMultiple": "Ground: {count} items",
-    "ui.pickupBtnSingle": "Pick up item {name}",
+    "ui.pickupBtnSingle": "Pick up {name}",
     "ui.pickupBtnMultiple": "Pick up {count} items",
     "ui.pickupTitle": "Items on Ground",
     "ui.pickAll": "Pick All",

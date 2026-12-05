@@ -400,7 +400,7 @@ test("GameSession reports ongoing-effect cause of death and produces distinct se
         update({ elapsedTime }) {
             if (elapsedTime > 0) {
                 const health = session.player.getComponent(HealthComponent);
-                health.current = Math.max(0, health.current - 25);
+                health.current = Math.max(0, health.current - 40);
             }
         },
     });
@@ -420,14 +420,14 @@ test("GameSession reports ongoing-effect cause of death and produces distinct se
         defeatedSummaries[0].causeOfDeath,
         "Succumbed to an ongoing affliction",
     );
-    assert.equal(defeatedSummaries[0].damageTaken, 20);
+    assert.equal(defeatedSummaries[0].damageTaken, 70);
 });
 
 test("GameSession logs attack misses and applies custom attributes to HP and speed", () => {
     const { session, logs } = createTestSession({
         characterConfig: {
             attributes: {
-                constitution: 6, // 10 + 5 * 6 = 40 HP
+                constitution: 6, // 50 + 10 * 6 = 110 HP
                 dexterity: 5, // speed = 1 + (5 - 1) * 0.025 = 1.10 -> 91 ticks/turn
             },
         },
@@ -436,8 +436,8 @@ test("GameSession logs attack misses and applies custom attributes to HP and spe
     clearFloorEnemies(session);
 
     const health = session.player.getComponent(HealthComponent);
-    assert.equal(health.maximum, 40);
-    assert.equal(health.current, 40);
+    assert.equal(health.maximum, 110);
+    assert.equal(health.current, 110);
 
     const pos = session.player.getComponent(PositionComponent);
     session.activeLevel.world.setTerrain(pos.x + 1, pos.y, DUNGEON_TERRAIN.FLOOR);
@@ -466,7 +466,7 @@ test("GameSession preserves exact 0-rank neglected attributes from characterConf
     });
 
     const summary = session.getRunSummary();
-    assert.equal(session.player.getComponent(HealthComponent).maximum, 10);
+    assert.equal(session.player.getComponent(HealthComponent).maximum, 50);
     assert.equal(summary.characterConfig.attributes.strength, 4);
     assert.equal(summary.characterConfig.attributes.constitution, 0);
 });
@@ -507,12 +507,12 @@ test("GameSession awards XP on kills, grants level-up attribute & every-5-level 
     assert.equal(snap.experience.unspentSkillPoints, 0);
     assert.ok(logs.some((m) => m.includes("reached level 2")));
 
-    // Spending 1 point in Constitution raises max HP by +5 and current HP by +5.
+    // Spending 1 point in Constitution raises max HP by +10 and current HP by +10.
     const hpBefore = session.player.getComponent(HealthComponent).maximum;
     assert.equal(session.spendLevelUpAttributePoint("constitution"), true);
     assert.equal(
         session.player.getComponent(HealthComponent).maximum,
-        hpBefore + 5,
+        hpBefore + 10,
     );
     assert.equal(
         session.getRenderSnapshot().experience.unspentAttributePoints,

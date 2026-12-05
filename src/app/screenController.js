@@ -58,7 +58,7 @@ export class ScreenController {
         this.actionLog = new ActionLog(elements.actionLogElement, {
             maxVisible: 5,
             timedMaxVisible: 3,
-            timedDurationMs: 5000,
+            timedDurationMs: 1000,
         });
 
         this.actionLogPanel = new ActionLogPanel({
@@ -249,7 +249,13 @@ export class ScreenController {
                 onDirection: (dx, dy) => {
                     const activeSession = this.session;
                     const activeWave = this.waveController;
-                    if (!activeSession || activeWave?.isBusy()) return;
+                    if (
+                        !activeSession ||
+                        activeWave?.isBusy() ||
+                        this.isDoorPopupOpen()
+                    ) {
+                        return;
+                    }
 
                     if (this.pendingDoorAction) {
                         const actionId = this.consumePendingDoorAction();
@@ -286,7 +292,13 @@ export class ScreenController {
                 onWait: () => {
                     const activeSession = this.session;
                     const activeWave = this.waveController;
-                    if (!activeSession || activeWave?.isBusy()) return;
+                    if (
+                        !activeSession ||
+                        activeWave?.isBusy() ||
+                        this.isDoorPopupOpen()
+                    ) {
+                        return;
+                    }
 
                     if (activeWave) {
                         activeWave.runAction(() =>
@@ -429,6 +441,7 @@ export class ScreenController {
             closeActionLogButton,
             doorPopupOpenButton,
             doorPopupKickButton,
+            doorPopupCancelButton,
             mobileMenuButton,
             closeMobileMenuButton,
             startGameButton,
@@ -545,6 +558,10 @@ export class ScreenController {
 
         doorPopupKickButton?.addEventListener("click", () => {
             this.chooseDoorPopupOption("kick");
+        });
+
+        doorPopupCancelButton?.addEventListener("click", () => {
+            this.closeDoorCollisionPopup();
         });
 
         mobileMenuButton?.addEventListener("click", () => {

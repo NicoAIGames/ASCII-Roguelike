@@ -129,6 +129,7 @@ function validateDefinition(definition) {
         "xpReward",
         "isHumanoid",
         "lootProfile",
+        "damageMultiplier",
     ]) {
         if (definition[key] !== undefined) {
             validated[key] = definition[key];

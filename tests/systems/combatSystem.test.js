@@ -84,6 +84,19 @@ test("damage includes the attacker's dice bonus", () => {
     assert.equal(result.damage, 4);
 });
 
+test("damageMultiplier scales enemy attack raw damage proportionally", () => {
+    const setup = createCombatSetup(() => 0);
+    setup.attacker.getComponent(CombatStatsComponent).damageMultiplier = 3.5;
+    setup.target.getComponent(HealthComponent).current = 10;
+
+    // Roll 1 * 3.5 -> Math.round(3.5) = 4 raw damage.
+    const result = setup.combatSystem.attack(
+        setup.attacker.id,
+        setup.target.id,
+    );
+    assert.equal(result.rawDamage, 4);
+});
+
 test("damage cannot reduce health below zero", () => {
     const setup = createCombatSetup(() => 0);
 

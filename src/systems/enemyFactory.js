@@ -79,6 +79,7 @@ export class EnemyFactory {
                 evasionBonus: definition.evasionBonus ?? 0,
                 flatArmor: definition.flatArmor ?? 0,
                 percentArmor: definition.percentArmor ?? 0,
+                damageMultiplier: definition.damageMultiplier ?? 1,
             }),
             new EnemyComponent(definition.id, {
                 xpReward: definition.xpReward ?? 0,

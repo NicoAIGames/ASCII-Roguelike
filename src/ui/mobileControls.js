@@ -261,7 +261,7 @@ export class MobileControls {
             if (groundItemsHere.length === 1) {
                 this.pickupButton.textContent = this.t(
                     "ui.pickupBtnSingle",
-                    `Pick up item ${groundItemsHere[0].name}`,
+                    `Pick up ${groundItemsHere[0].name}`,
                     { name: groundItemsHere[0].name },
                 );
             } else if (groundItemsHere.length > 1) {

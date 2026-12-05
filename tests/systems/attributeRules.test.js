@@ -73,12 +73,12 @@ test("Derived attribute rules handle low, CON-10 regen, and rank-1000 values saf
         toughness: 0,
         dexterity: 1,
     });
-    assert.equal(low.maxHealth, 10);
+    assert.equal(low.maxHealth, 50);
     assert.equal(low.regenDelayTurns, null);
     assert.equal(low.speedBonus, 0);
 
     const regenCap = computeDerivedAttributeStats({ constitution: 10 });
-    assert.equal(regenCap.maxHealth, 60);
+    assert.equal(regenCap.maxHealth, 150);
     assert.equal(regenCap.regenDelayTurns, 1);
     assert.equal(regenCap.regenAmount, 1);
 
@@ -91,7 +91,7 @@ test("Derived attribute rules handle low, CON-10 regen, and rank-1000 values saf
         willpower: 1000,
         charisma: 1000,
     });
-    assert.equal(extreme.maxHealth, 5010);
+    assert.equal(extreme.maxHealth, 10050);
     assert.equal(extreme.meleeDamageBonus, 1000);
     assert.equal(extreme.regenDelayTurns, 1);
     assert.ok(extreme.regenAmount > 100);
@@ -148,13 +148,14 @@ test("Out-of-combat Constitution regen heals 0 at CON 0, 1 at CON 1, compounds 1
     // Step 2 (unlocked at CON 3) starts at half (12.5%).
     assert.ok(Math.abs(getRegenStepSuccessChance(2, 3, 0) - 0.125) < 1e-9);
 
-    // 5 ranks above unlock (CON 7 for step 1): difficulty 0.75 * 0.99 = 0.7425 -> success 0.2575.
+    // 5 ranks above unlock (CON 7 for step 1): ~1% failure relief with diminishing returns.
     const step1AtCon7 = getRegenStepSuccessChance(1, 7, 0);
-    assert.ok(Math.abs(step1AtCon7 - (1 - 0.75 * 0.99)) < 1e-9);
-
-    // 10 ranks above unlock (CON 12 for step 1): difficulty 0.75 * 0.99^2.
     const step1AtCon12 = getRegenStepSuccessChance(1, 12, 0);
-    assert.ok(Math.abs(step1AtCon12 - (1 - 0.75 * 0.99 * 0.99)) < 1e-9);
+    const step1AtCon1000 = getRegenStepSuccessChance(1, 1000, 0);
+    assert.ok(Math.abs(step1AtCon7 - (1 - 0.75 / 1.01)) < 1e-9);
+    assert.ok(step1AtCon12 > step1AtCon7);
+    // Diminishing returns: gain between CON 7->12 shrinks over decades and never reaches 100%.
+    assert.ok(step1AtCon1000 > step1AtCon12 && step1AtCon1000 < 0.4);
 
     // Single smooth Luck function before and after threshold: 1x at 0, exact 2x at 1000, diminishing returns toward 100% (never 100%).
     assert.ok(Math.abs(computeRegenLuckMultiplier(0) - 1) < 1e-9);

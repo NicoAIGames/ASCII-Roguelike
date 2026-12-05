@@ -4,6 +4,7 @@ import { StatModifierComponent } from "../components/statModifierComponent.js";
 import { CombatStatsComponent } from "../components/combatStatsComponent.js";
 import { AttributeComponent } from "../components/attributeComponent.js";
 import { HealthComponent } from "../components/healthComponent.js";
+import { EnemyComponent } from "../components/enemyComponent.js";
 
 const EQUIP_MODIFIER_PREFIX = "equip:";
 
@@ -77,7 +78,11 @@ export class EquipmentSystem {
             }
         }
 
-        if (entity.getComponent(AttributeComponent) && this.statResolver) {
+        if (
+            entity.getComponent(AttributeComponent) &&
+            !entity.hasComponent(EnemyComponent) &&
+            this.statResolver
+        ) {
             const health = entity.getComponent(HealthComponent);
             if (health) {
                 const derived = this.statResolver.getDerivedCombatStats(entity);
