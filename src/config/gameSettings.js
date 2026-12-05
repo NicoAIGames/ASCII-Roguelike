@@ -17,7 +17,7 @@ export class GameSettings {
      * @param {number} [options.brightness=2] - Display brightness level.
      * @param {"adaptive"|"instant"} [options.tickWaveMode="adaptive"] - Between-turn time playback mode.
      * @param {number} [options.fastTicksPerSecond=500] - Wave speed when alone/exploring.
-     * @param {number} [options.slowTicksPerSecond=150] - Wave speed when enemies act or windup is active.
+     * @param {number} [options.slowTicksPerSecond=300] - Wave speed when enemies act or windup is active.
      * @param {number} [options.maxPlayerTurnsPerSecond=5] - Maximum player turns allowed per real second.
      */
     constructor({
@@ -27,7 +27,7 @@ export class GameSettings {
         brightness = 2,
         tickWaveMode = "adaptive",
         fastTicksPerSecond = 500,
-        slowTicksPerSecond = 150,
+        slowTicksPerSecond = 300,
         maxPlayerTurnsPerSecond = 5,
     } = {}) {
         if (!TICK_WAVE_MODES.includes(tickWaveMode)) {

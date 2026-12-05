@@ -3,19 +3,31 @@ import { HealthComponent } from "../components/healthComponent.js";
 import { CombatStatsComponent } from "../components/combatStatsComponent.js";
 import { IdentityComponent } from "../components/identityComponent.js";
 import { EnemyComponent } from "../components/enemyComponent.js";
+import { StatResolver } from "./statResolver.js";
+import {
+    computeHitChance,
+    resolveMitigatedDamage,
+} from "./attributeRules.js";
 
 /**
  * Resolves melee combat attacks between adjacent entities on the same depth,
- * rolling dice damage and removing defeated enemy entities from the world.
+ * checking To-Hit vs. Evasion, adding attribute-scaled physical damage,
+ * applying Percentage Armor then Flat Armor mitigation, and cleaning up defeated enemies.
  */
 export class CombatSystem {
     /**
      * @param {object} options
      * @param {object} options.entityManager - Entity registry/lifecycle manager.
      * @param {object} options.spatialIndex - Spatial index tracking entity positions.
+     * @param {StatResolver} [options.statResolver] - Stat resolver used for To-Hit, Evasion, Armor, and attribute bonuses.
      * @param {Function} [options.random=Math.random] - RNG returning values in [0, 1).
      */
-    constructor({ entityManager, spatialIndex, random = Math.random }) {
+    constructor({
+        entityManager,
+        spatialIndex,
+        statResolver = new StatResolver(),
+        random = Math.random,
+    }) {
         if (!entityManager || typeof entityManager.getEntity !== "function") {
             throw new TypeError("A valid EntityManager is required.");
         }
@@ -30,7 +42,28 @@ export class CombatSystem {
 
         this.entityManager = entityManager;
         this.spatialIndex = spatialIndex;
+        this.statResolver = statResolver;
         this.random = random;
+    }
+
+    /**
+     * Rolls `random()` and enforces `[0, 1)` bounds.
+     */
+    rollUnit() {
+        const value = this.random();
+
+        if (
+            typeof value !== "number" ||
+            !Number.isFinite(value) ||
+            value < 0 ||
+            value >= 1
+        ) {
+            throw new RangeError(
+                "Random function must return a number from 0 (inclusive) to 1 (exclusive).",
+            );
+        }
+
+        return value;
     }
 
     /**
@@ -45,19 +78,7 @@ export class CombatSystem {
         const rolls = [];
 
         for (let i = 0; i < dice.count; i++) {
-            const randomValue = this.random();
-
-            if (
-                typeof randomValue !== "number" ||
-                !Number.isFinite(randomValue) ||
-                randomValue < 0 ||
-                randomValue >= 1
-            ) {
-                throw new RangeError(
-                    "Random function must return a number from 0 (inclusive) to 1 (exclusive).",
-                );
-            }
-
+            const randomValue = this.rollUnit();
             const roll = Math.floor(randomValue * dice.sides) + 1;
 
             rolls.push(roll);
@@ -125,16 +146,55 @@ export class CombatSystem {
             return { success: false, reason: "out_of_range" };
         }
 
-        const dice = attackerStats.getDamageDice();
-        const damageRoll = this.rollDamage(dice);
-
-        const previousHealth = targetHealth.current;
-        const damage = Math.min(damageRoll.total, previousHealth);
-
-        targetHealth.current -= damage;
+        const attackerCombat = this.statResolver.getDerivedCombatStats(attacker);
+        const targetCombat = this.statResolver.getDerivedCombatStats(target);
 
         const targetIdentity = target.getComponent(IdentityComponent);
         const targetName = targetIdentity?.name ?? target.name;
+
+        const hitChance = computeHitChance(
+            attackerCombat.toHit,
+            targetCombat.evasion,
+        );
+        const hitRoll = this.rollUnit();
+
+        if (hitRoll >= hitChance) {
+            return {
+                success: true,
+                hit: false,
+                attackerId,
+                targetId,
+                targetName,
+                hitChance,
+                rolls: [],
+                damageBonus: 0,
+                rawDamage: 0,
+                armorReduced: 0,
+                damage: 0,
+                remainingHealth: targetHealth.current,
+                targetDefeated: false,
+                targetDestroyed: false,
+            };
+        }
+
+        const dice = attackerStats.getDamageDice();
+        const damageRoll = this.rollDamage(dice);
+        const rawDamage = Math.max(
+            0,
+            damageRoll.total + attackerCombat.physicalDamageBonus,
+        );
+
+        const mitigatedDamage = resolveMitigatedDamage({
+            rawDamage,
+            flatArmor: targetCombat.flatArmor,
+            percentArmor: targetCombat.percentArmor,
+            minDamageOnHit: targetCombat.minDamageOnHit,
+        });
+
+        const previousHealth = targetHealth.current;
+        const damage = Math.min(mitigatedDamage, previousHealth);
+
+        targetHealth.current -= damage;
 
         const targetDefeated = !targetHealth.isAlive;
         // Enemies are immediately purged from the spatial index and entity manager
@@ -149,14 +209,80 @@ export class CombatSystem {
 
         return {
             success: true,
+            hit: true,
             attackerId,
             targetId,
             targetName,
+            hitChance,
             rolls: damageRoll.rolls,
-            damageBonus: damageRoll.bonus,
+            damageBonus:
+                damageRoll.bonus + attackerCombat.physicalDamageBonus,
+            rawDamage,
+            armorReduced: Math.max(0, rawDamage - mitigatedDamage),
             damage,
             remainingHealth: targetDestroyed ? 0 : targetHealth.current,
             targetDefeated,
+            targetDestroyed,
+        };
+    }
+
+    /**
+     * Resolves an instant-death effect against `targetId`, giving Willpower a
+     * chance to either negate it cleanly or leave the defender standing at 1 HP.
+     */
+    applyInstantDeath(attackerId, targetId) {
+        const target = this.entityManager.getEntity(targetId);
+        if (!target || !target.active) {
+            return { success: false, reason: "invalid_target" };
+        }
+
+        const targetHealth = target.getComponent(HealthComponent);
+        if (!targetHealth || !targetHealth.isAlive) {
+            return { success: false, reason: "target_already_dead" };
+        }
+
+        const targetIdentity = target.getComponent(IdentityComponent);
+        const targetName = targetIdentity?.name ?? target.name;
+        const targetCombat = this.statResolver.getDerivedCombatStats(target);
+
+        if (this.rollUnit() < targetCombat.instantDeathResistance) {
+            const survivedAtOne = this.rollUnit() >= 0.5;
+            if (survivedAtOne && targetHealth.current > 1) {
+                targetHealth.current = 1;
+            }
+
+            return {
+                success: true,
+                attackerId,
+                targetId,
+                targetName,
+                prevented: true,
+                outcome: survivedAtOne ? "survived_at_one" : "resisted",
+                remainingHealth: targetHealth.current,
+                targetDefeated: false,
+                targetDestroyed: false,
+            };
+        }
+
+        const damage = targetHealth.current;
+        targetHealth.current = 0;
+
+        const targetDestroyed = target.hasComponent(EnemyComponent);
+        if (targetDestroyed) {
+            this.spatialIndex.removeEntity(targetId);
+            this.entityManager.destroyEntity(targetId);
+        }
+
+        return {
+            success: true,
+            attackerId,
+            targetId,
+            targetName,
+            prevented: false,
+            outcome: "lethal",
+            damage,
+            remainingHealth: 0,
+            targetDefeated: true,
             targetDestroyed,
         };
     }

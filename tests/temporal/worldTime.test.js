@@ -153,11 +153,11 @@ test("TickWaveController runs adaptive fast/slow waves, instant mode, and turn-r
     assert.equal(controller.isBusy(), false);
     assert.ok(renders >= 3);
 
-    // Slow mode: 150 ticks/sec -> 100ms frame advances 15 ticks.
+    // Slow mode: 300 ticks/sec -> 100ms frame advances 30 ticks.
     currentTime = 1300;
     assert.equal(controller.runAction(() => session.prepareWait(true)), true);
     scheduledCallback(1400);
-    assert.equal(session.simulationClock.worldTime, 115);
+    assert.equal(session.simulationClock.worldTime, 130);
 
     // Instant mode skips wave animation immediately.
     controller.cancel();
@@ -165,5 +165,5 @@ test("TickWaveController runs adaptive fast/slow waves, instant mode, and turn-r
     currentTime = 2000;
     assert.equal(controller.runAction(() => session.prepareWait(false)), true);
     assert.equal(controller.isBusy(), false);
-    assert.equal(session.simulationClock.worldTime, 215);
+    assert.equal(session.simulationClock.worldTime, 230);
 });

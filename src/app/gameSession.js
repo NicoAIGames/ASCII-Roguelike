@@ -7,9 +7,12 @@ import { CombatStatsComponent } from "../components/combatStatsComponent.js";
 import { EnemyComponent } from "../components/enemyComponent.js";
 import { SpeedComponent } from "../components/speedComponent.js";
 import { ActionPointComponent } from "../components/actionPointComponent.js";
+import { AttributeComponent } from "../components/attributeComponent.js";
+import { StatModifierComponent } from "../components/statModifierComponent.js";
 import { PlayerActionSystem } from "../systems/playerActionSystem.js";
 import { EnemyFactory } from "../systems/enemyFactory.js";
 import { StatResolver } from "../systems/statResolver.js";
+import { DEFAULT_PLAYER_BASE_ATTRIBUTES } from "../systems/attributeRules.js";
 import { ActionTimingResolver } from "../systems/actionTimingResolver.js";
 import { InteractionResolver } from "../systems/interactionResolver.js";
 import { MaterialRegistry } from "../materials/materialRegistry.js";
@@ -17,7 +20,11 @@ import { ProcessDefinitionRegistry } from "../processes/processDefinitionRegistr
 import { registerStandardProcessDefinitions } from "../processes/standardProcessDefinitions.js";
 import { SimulationClock } from "../temporal/simulationClock.js";
 import { TurnScheduler } from "../temporal/turnScheduler.js";
-import { createWorldSeed } from "../world/seededRandom.js";
+import {
+    createWorldSeed,
+    deriveSeed,
+    SeededRandom,
+} from "../world/seededRandom.js";
 import { DungeonLevelManager } from "../world/dungeonLevelManager.js";
 import { createDungeonLevel } from "../world/dungeonLevelFactory.js";
 import { createFloorContext } from "./floorContextFactory.js";
@@ -37,6 +44,7 @@ export class GameSession {
         translator,
         characterConfig = {},
         worldSeed = null,
+        combatRandom = null,
         onLog,
         onDoorCollision,
         onFloorChanged,
@@ -54,6 +62,10 @@ export class GameSession {
 
         this.eventBus = new EventBus();
         this.worldSeed = worldSeed || createWorldSeed();
+        this.combatRng = combatRandom
+            ? null
+            : new SeededRandom(deriveSeed(this.worldSeed, "combat"));
+        this.combatRandom = combatRandom ?? (() => this.combatRng.next());
         this.defeatReported = false;
         this.runStats = {
             turnsTaken: 0,
@@ -126,13 +138,28 @@ export class GameSession {
             ),
         );
         this.player.addComponent(new MovementComponent({ modes: ["walk"] }));
-        this.player.addComponent(new HealthComponent(20, 20));
+        this.player.addComponent(
+            new AttributeComponent({
+                ...DEFAULT_PLAYER_BASE_ATTRIBUTES,
+                ...(this.characterConfig.attributes ?? {}),
+            }),
+        );
+        this.player.addComponent(new StatModifierComponent());
         this.player.addComponent(new SpeedComponent(1));
         this.player.addComponent(new ActionPointComponent(100));
         this.player.addComponent(
             new CombatStatsComponent({
                 damageDice: { count: 1, sides: 4, bonus: 0 },
+                ...(this.characterConfig.combatStats ?? {}),
             }),
+        );
+        const derivedPlayerStats =
+            this.statResolver.getDerivedCombatStats(this.player);
+        this.player.addComponent(
+            new HealthComponent(
+                derivedPlayerStats.maxHealth,
+                derivedPlayerStats.maxHealth,
+            ),
         );
 
         firstLevel.spatialIndex.addEntity(this.player);
@@ -182,6 +209,8 @@ export class GameSession {
             enemyArchetypeRegistry: this.enemyArchetypeRegistry,
             processDefinitionRegistry: this.processDefinitionRegistry,
             interactionResolver: this.interactionResolver,
+            statResolver: this.statResolver,
+            combatRandom: this.combatRandom,
             player: this.player,
             isPlayerInvulnerable: () => this.devState.invulnerable,
             eventBus: this.eventBus,
@@ -405,7 +434,13 @@ export class GameSession {
 
         if (aiResult?.action === "attack" && aiResult.success) {
             notable = true;
-            if (aiResult.invulnerable || aiResult.damage === 0) {
+            if (aiResult.hit === false) {
+                this.log(
+                    "log.enemyDodge",
+                    { attacker: aiResult.enemyName },
+                    { category: "combat", worldTime: eventTime },
+                );
+            } else if (aiResult.invulnerable || aiResult.damage === 0) {
                 this.log(
                     "log.enemyMissPlayer",
                     { attacker: aiResult.enemyName },
@@ -613,6 +648,15 @@ export class GameSession {
 
         if (actionId === "move") {
             if (result.isAttack) {
+                if (result.hit === false) {
+                    this.log(
+                        "log.combatMissEnemy",
+                        { target: result.targetName },
+                        { category: "combat" },
+                    );
+                    return;
+                }
+
                 if (typeof result.damage === "number" && result.damage > 0) {
                     this.runStats.damageDealt += result.damage;
                 }

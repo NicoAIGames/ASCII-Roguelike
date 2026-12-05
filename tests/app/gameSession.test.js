@@ -90,6 +90,7 @@ function createTestSession(options = {}) {
         settings: new GameSettings(),
         translator: new Translator(),
         characterConfig: options.characterConfig ?? {},
+        combatRandom: options.combatRandom ?? (() => 0),
         onLog: (msg, meta) => {
             logs.push(msg);
             logEntries.push({ message: msg, ...(meta ?? {}) });
@@ -417,4 +418,31 @@ test("GameSession reports ongoing-effect cause of death and produces distinct se
         "Succumbed to an ongoing affliction",
     );
     assert.equal(defeatedSummaries[0].damageTaken, 20);
+});
+
+test("GameSession logs attack misses and applies custom attributes to HP and speed", () => {
+    const { session, logs } = createTestSession({
+        characterConfig: {
+            attributes: {
+                constitution: 6, // 10 + 5 * 6 = 40 HP
+                dexterity: 5, // speed = 1 + (5 - 1) * 0.025 = 1.10 -> 91 ticks/turn
+            },
+        },
+        combatRandom: () => 0.99,
+    });
+    clearFloorEnemies(session);
+
+    const health = session.player.getComponent(HealthComponent);
+    assert.equal(health.maximum, 40);
+    assert.equal(health.current, 40);
+
+    const pos = session.player.getComponent(PositionComponent);
+    session.activeLevel.world.setTerrain(pos.x + 1, pos.y, DUNGEON_TERRAIN.FLOOR);
+    spawnTestEnemy(session, "cave_rat", pos.x + 1, pos.y);
+
+    // Player misses rat and takes 91 ticks due to DEX 5 speed boost; rat also misses player.
+    assert.equal(session.movePlayer(1, 0), true);
+    assert.equal(session.simulationClock.worldTime, 91);
+    assert.ok(logs.includes("You miss the Cave Rat."));
+    assert.ok(logs.includes("The Cave Rat attacks you, but misses."));
 });

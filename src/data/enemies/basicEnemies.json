@@ -7,6 +7,10 @@
         "color": "#e05a47",
         "maxHealth": 6,
         "speed": 1.2,
+        "toHitBonus": 1,
+        "evasionBonus": 0,
+        "flatArmor": 0,
+        "percentArmor": 0,
         "damageDice": {
             "count": 1,
             "sides": 3,
@@ -23,6 +27,10 @@
         "color": "#c96bff",
         "maxHealth": 4,
         "speed": 1.5,
+        "toHitBonus": 1,
+        "evasionBonus": 4,
+        "flatArmor": 0,
+        "percentArmor": 0,
         "damageDice": {
             "count": 1,
             "sides": 2,

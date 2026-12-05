@@ -69,7 +69,13 @@ export class EnemyFactory {
             new HealthComponent(definition.maxHealth, definition.maxHealth),
             new SpeedComponent(definition.speed),
             new ActionPointComponent(100),
-            new CombatStatsComponent({ damageDice: definition.damageDice }),
+            new CombatStatsComponent({
+                damageDice: definition.damageDice,
+                toHitBonus: definition.toHitBonus ?? 0,
+                evasionBonus: definition.evasionBonus ?? 0,
+                flatArmor: definition.flatArmor ?? 0,
+                percentArmor: definition.percentArmor ?? 0,
+            }),
             new EnemyComponent(definition.id),
         ];
 

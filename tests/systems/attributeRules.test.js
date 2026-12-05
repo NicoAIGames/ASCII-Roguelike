@@ -1,0 +1,114 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+    ATTRIBUTE_IDS,
+    AttributeComponent,
+} from "../../src/components/attributeComponent.js";
+import {
+    STARTING_FREE_ATTRIBUTE_POINTS,
+    LEVEL_UP_ATTRIBUTE_POINTS,
+    LEVEL_UP_SKILL_INTERVAL,
+    getCharacterCreationPointCost,
+    getTotalCharacterCreationCost,
+    getLevelUpAttributeCost,
+    computeDerivedAttributeStats,
+    computeHitChance,
+    resolveMitigatedDamage,
+} from "../../src/systems/attributeRules.js";
+
+test("AttributeComponent stores all 7 uncapped attributes cleanly", () => {
+    const attrs = new AttributeComponent({ strength: 1000, charisma: 2 });
+    assert.equal(ATTRIBUTE_IDS.length, 7);
+    assert.equal(attrs.getAttribute("strength"), 1000);
+    assert.equal(attrs.getAttribute("constitution"), 0);
+    assert.equal(attrs.getAttribute("charisma"), 2);
+
+    attrs.setAttribute("intelligence", 42);
+    assert.equal(attrs.getAttribute("intelligence"), 42);
+
+    assert.throws(() => attrs.setAttribute("strength", -1), RangeError);
+});
+
+test("Point-buy costs escalate in Character Creation while level-ups stay 1:1 and skill cadence is 5", () => {
+    assert.equal(STARTING_FREE_ATTRIBUTE_POINTS, 7);
+    assert.equal(LEVEL_UP_ATTRIBUTE_POINTS, 1);
+    assert.equal(LEVEL_UP_SKILL_INTERVAL, 5);
+    assert.equal(getLevelUpAttributeCost(), 1);
+
+    assert.equal(getCharacterCreationPointCost(0), 1);
+    assert.equal(getCharacterCreationPointCost(1), 1);
+    assert.equal(getCharacterCreationPointCost(2), 2);
+    assert.equal(getCharacterCreationPointCost(3), 2);
+    assert.equal(getTotalCharacterCreationCost(4), 6);
+    assert.equal(getTotalCharacterCreationCost(1) * 7, 7);
+});
+
+test("Derived attribute rules handle low, CON-10 regen, and rank-1000 values safely", () => {
+    const low = computeDerivedAttributeStats({
+        constitution: 0,
+        toughness: 0,
+        dexterity: 1,
+    });
+    assert.equal(low.maxHealth, 10);
+    assert.equal(low.regenDelayTurns, null);
+    assert.equal(low.speedBonus, 0);
+
+    const regenCap = computeDerivedAttributeStats({ constitution: 10 });
+    assert.equal(regenCap.maxHealth, 60);
+    assert.equal(regenCap.regenDelayTurns, 1);
+    assert.equal(regenCap.regenAmount, 1);
+
+    const extreme = computeDerivedAttributeStats({
+        strength: 1000,
+        constitution: 1000,
+        toughness: 1000,
+        dexterity: 1000,
+        intelligence: 1000,
+        willpower: 1000,
+        charisma: 1000,
+    });
+    assert.equal(extreme.maxHealth, 5010);
+    assert.equal(extreme.meleeDamageBonus, 1000);
+    assert.equal(extreme.regenDelayTurns, 1);
+    assert.ok(extreme.regenAmount > 100);
+    assert.ok(extreme.poisonResistance < 0.95);
+    assert.ok(extreme.instantDeathResistance < 0.9);
+});
+
+test("Hit chance and dual armor mitigation handle trade-offs and chip floor properly", () => {
+    assert.equal(computeHitChance(0, 0), 0.75);
+    assert.equal(computeHitChance(100, 0), 0.95);
+    assert.equal(computeHitChance(0, 100), 0.1);
+
+    // Negative percentage armor increases incoming damage before flat reduction.
+    assert.equal(
+        resolveMitigatedDamage({
+            rawDamage: 10,
+            flatArmor: 3,
+            percentArmor: -20,
+            minDamageOnHit: 1,
+        }),
+        9,
+    );
+
+    // Heavy flat/percentage armor leaves 1 chip damage by default, or 0 when unlocked.
+    assert.equal(
+        resolveMitigatedDamage({
+            rawDamage: 10,
+            flatArmor: 20,
+            percentArmor: 50,
+            minDamageOnHit: 1,
+        }),
+        1,
+    );
+    assert.equal(
+        resolveMitigatedDamage({
+            rawDamage: 10,
+            flatArmor: 20,
+            percentArmor: 50,
+            minDamageOnHit: 0,
+        }),
+        0,
+    );
+});

@@ -28,6 +28,10 @@ function validateDefinition(definition) {
         maxHealth,
         speed,
         damageDice,
+        toHitBonus = 0,
+        evasionBonus = 0,
+        flatArmor = 0,
+        percentArmor = 0,
         behaviorId = "aggressive",
         tags = [],
     } = definition;
@@ -94,6 +98,17 @@ function validateDefinition(definition) {
         );
     }
 
+    for (const [statName, statValue] of Object.entries({
+        toHitBonus,
+        evasionBonus,
+        flatArmor,
+        percentArmor,
+    })) {
+        if (typeof statValue !== "number" || !Number.isFinite(statValue)) {
+            throw new TypeError(`Enemy ${statName} must be finite.`);
+        }
+    }
+
     const validated = {
         id,
         name,
@@ -105,6 +120,17 @@ function validateDefinition(definition) {
         behaviorId,
         tags: [...tags],
     };
+
+    for (const key of [
+        "toHitBonus",
+        "evasionBonus",
+        "flatArmor",
+        "percentArmor",
+    ]) {
+        if (definition[key] !== undefined) {
+            validated[key] = definition[key];
+        }
+    }
 
     if (color !== undefined) {
         validated.color = color;

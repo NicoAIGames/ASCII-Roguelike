@@ -1,6 +1,7 @@
 import { HealthComponent } from "../components/healthComponent.js";
 import { MovementSystem } from "../systems/movementSystem.js";
 import { CombatSystem } from "../systems/combatSystem.js";
+import { StatResolver } from "../systems/statResolver.js";
 import { DoorSystem } from "../systems/doorSystem.js";
 import { PerceptionSystem } from "../systems/perceptionSystem.js";
 import { EnemyAISystem } from "../systems/enemyAISystem.js";
@@ -16,6 +17,8 @@ export function createFloorContext({
     enemyArchetypeRegistry,
     processDefinitionRegistry,
     interactionResolver = null,
+    statResolver = new StatResolver(),
+    combatRandom = Math.random,
     player,
     isPlayerInvulnerable,
     eventBus = null,
@@ -48,6 +51,8 @@ export function createFloorContext({
     const combatSystem = new CombatSystem({
         entityManager,
         spatialIndex,
+        statResolver,
+        random: combatRandom,
     });
 
     const originalAttack = combatSystem.attack.bind(combatSystem);
@@ -57,6 +62,7 @@ export function createFloorContext({
 
             return {
                 success: true,
+                hit: true,
                 attackerId,
                 targetId,
                 rolls: [],
