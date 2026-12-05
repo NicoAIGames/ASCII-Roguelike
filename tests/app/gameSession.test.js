@@ -9,6 +9,9 @@ import { Translator } from "../../src/i18n/translator.js";
 import { PositionComponent } from "../../src/components/positionComponent.js";
 import { EnemyComponent } from "../../src/components/enemyComponent.js";
 import { HealthComponent } from "../../src/components/healthComponent.js";
+import { InventoryComponent } from "../../src/components/inventoryComponent.js";
+import { EquipmentComponent } from "../../src/components/equipmentComponent.js";
+import { createItemInstance } from "../../src/items/itemDefinitions.js";
 import { DUNGEON_TERRAIN } from "../../src/world/dungeonConstants.js";
 
 function createTestSession(options = {}) {
@@ -529,7 +532,7 @@ test("GameSession awards XP on kills, grants level-up attribute & every-5-level 
     );
 });
 
-test("GameSession equips starter weapon + 2 rings only, drops humanoid gear, and picks up with half-turn cost", () => {
+test("GameSession equips starter weapon + 2 rings only, drops humanoid gear, and picks up instantly at 0 tick cost", () => {
     const { session, logs } = createTestSession({
         combatRandom: () => 0,
     });
@@ -581,7 +584,7 @@ test("GameSession equips starter weapon + 2 rings only, drops humanoid gear, and
     const droppedHere = session.getGroundItemsAt(lootX, lootY, pos.z);
     assert.ok(droppedHere.length >= 1);
 
-    // Step onto the loot tile; contextual pickup activates and picking up costs 50 ticks.
+    // Step onto the loot tile; contextual pickup activates and picking up costs 0 ticks (instant).
     if (pos.x !== lootX) {
         session.movePlayer(1, 0);
     }
@@ -589,6 +592,104 @@ test("GameSession equips starter weapon + 2 rings only, drops humanoid gear, and
 
     const timeBeforePickup = session.simulationClock.worldTime;
     assert.equal(session.pickupItemsAtPlayer(), true);
-    assert.equal(session.simulationClock.worldTime, timeBeforePickup + 50);
+    assert.equal(session.simulationClock.worldTime, timeBeforePickup);
     assert.ok(logs.some((m) => m.startsWith("Picked up ")));
+});
+
+test("GameSession fully heals on level up, supports multi-item instant pickup, and regenerates HP out of combat", () => {
+    const { session, logs } = createTestSession({
+        attributes: {
+            strength: 2,
+            constitution: 3,
+            toughness: 1,
+            dexterity: 1,
+            intelligence: 0,
+            willpower: 0,
+            charisma: 0,
+            luck: 0,
+        },
+        combatRandom: () => 0,
+    });
+    clearFloorEnemies(session);
+
+    // Full heal on level up.
+    const health = session.player.getComponent(HealthComponent);
+    health.current = 5;
+    const levelResult = session.awardXp(50);
+    assert.ok(levelResult.levelsGained >= 1);
+    assert.equal(health.current, health.maximum);
+
+    // Multi-item instant pickup and snapshot listing.
+    const pos = session.player.getComponent(PositionComponent);
+    const sword = createItemInstance("rusty_shortsword");
+    const buckler = createItemInstance("wooden_buckler");
+    session.addGroundItem(session.activeLevel, pos.x, pos.y, pos.z, sword);
+    session.addGroundItem(session.activeLevel, pos.x, pos.y, pos.z, buckler);
+    assert.equal(session.getRenderSnapshot().groundItemsHere.length, 2);
+
+    const timeBefore = session.simulationClock.worldTime;
+    assert.equal(session.pickupGroundItem(sword.instanceId), true);
+    assert.equal(session.getRenderSnapshot().groundItemsHere.length, 1);
+    assert.equal(session.pickupAllGroundItems(), true);
+    assert.equal(session.getRenderSnapshot().groundItemsHere.length, 0);
+    assert.equal(session.simulationClock.worldTime, timeBefore);
+
+    // Out-of-combat CON regen kicks in at 500+ ticks when injured.
+    health.current = 5;
+    for (let i = 0; i < 6; i++) {
+        session.waitTurn();
+    }
+    assert.ok(health.current > 5);
+    assert.ok(logs.some((m) => m.includes("regenerate")));
+});
+
+test("Humanoid enemies seek dropped upgrades, equip them without destroying them on death, and drop stolen gear intact", () => {
+    const { session } = createTestSession({
+        combatRandom: () => 0.99,
+    });
+    clearFloorEnemies(session);
+
+    session.enemyArchetypeRegistry.register({
+        id: "goblin_scavenger",
+        name: "Goblin Scavenger",
+        glyph: "g",
+        color: "#7ec850",
+        maxHealth: 1,
+        speed: 1,
+        xpReward: 18,
+        isHumanoid: true,
+        lootProfile: "weak",
+        damageDice: { count: 1, sides: 3, bonus: 0 },
+    });
+
+    const pos = session.player.getComponent(PositionComponent);
+    for (let dx = 1; dx <= 4; dx++) {
+        session.activeLevel.world.setTerrain(
+            pos.x + dx,
+            pos.y,
+            DUNGEON_TERRAIN.FLOOR,
+        );
+    }
+
+    // Spawn an unarmed goblin 3 tiles east and drop Heavy Iron Cleaver between them (dx+2).
+    const goblin = spawnTestEnemy(session, "goblin_scavenger", pos.x + 3, pos.y);
+    const cleaver = createItemInstance("heavy_iron_cleaver");
+    session.addGroundItem(
+        session.activeLevel,
+        pos.x + 2,
+        pos.y,
+        pos.z,
+        cleaver,
+    );
+
+    // Step player turns until the goblin reaches (pos.x+2), picks up and equips the cleaver.
+    session.waitTurn();
+    session.waitTurn();
+    const goblinEquip = goblin.getComponent(EquipmentComponent);
+    const goblinInv = goblin.getComponent(InventoryComponent);
+    const acquired =
+        goblinEquip?.getItemInSlot("mainHand")?.instanceId === cleaver.instanceId ||
+        goblinInv?.getItems().some((i) => i.instanceId === cleaver.instanceId);
+    assert.equal(acquired, true);
+    assert.equal(cleaver.skipDropDestruction, true);
 });

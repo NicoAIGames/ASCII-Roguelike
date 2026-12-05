@@ -3,6 +3,7 @@ import { HealthComponent } from "../components/healthComponent.js";
 import { CombatStatsComponent } from "../components/combatStatsComponent.js";
 import { IdentityComponent } from "../components/identityComponent.js";
 import { EnemyComponent } from "../components/enemyComponent.js";
+import { EquipmentComponent } from "../components/equipmentComponent.js";
 import { StatResolver } from "./statResolver.js";
 import { extractEntityHeldItems } from "./lootSystem.js";
 import {
@@ -94,13 +95,109 @@ export class CombatSystem {
     }
 
     /**
-     * Executes a melee attack from `attackerId` against `targetId` if both
-     * are active, validly equipped with required components, and Chebyshev-adjacent
-     * on the same z-level.
-     *
-     * @param {number} attackerId - Entity ID of the attacker.
-     * @param {number} targetId - Entity ID of the target.
-     * @returns {object} Attack outcome describing success/failure, damage, and defeat/destruction state.
+     * Executes a single weapon/unarmed strike from `attacker` against `target`.
+     * Accepts optional `overrideDice` and `toHitOffset` for offhand extra strikes.
+     */
+    resolveSingleStrike(attacker, target, { overrideDice = null, toHitOffset = 0 } = {}) {
+        const targetHealth = target.getComponent(HealthComponent);
+        const targetPosition = target.getComponent(PositionComponent);
+
+        const attackerCombat = this.statResolver.getDerivedCombatStats(attacker);
+        const targetCombat = this.statResolver.getDerivedCombatStats(target);
+
+        const targetIdentity = target.getComponent(IdentityComponent);
+        const targetName = targetIdentity?.name ?? target.name;
+        const targetEnemyComponent = target.getComponent(EnemyComponent);
+        const targetXpReward = targetEnemyComponent?.xpReward ?? 0;
+
+        const hitChance = computeHitChance(
+            attackerCombat.toHit + toHitOffset,
+            targetCombat.evasion,
+        );
+        const hitRoll = this.rollUnit();
+
+        if (hitRoll >= hitChance) {
+            return {
+                success: true,
+                hit: false,
+                attackerId: attacker.id,
+                targetId: target.id,
+                targetName,
+                targetXpReward: 0,
+                targetDrops: [],
+                hitChance,
+                rolls: [],
+                damageBonus: 0,
+                rawDamage: 0,
+                armorReduced: 0,
+                damage: 0,
+                remainingHealth: targetHealth.current,
+                targetDefeated: false,
+                targetDestroyed: false,
+            };
+        }
+
+        const attackerStats = attacker.getComponent(CombatStatsComponent);
+        const dice = overrideDice ?? attackerStats.getDamageDice();
+        const damageRoll = this.rollDamage(dice);
+        const rawDamage = Math.max(
+            0,
+            damageRoll.total + attackerCombat.physicalDamageBonus,
+        );
+
+        const mitigatedDamage = resolveMitigatedDamage({
+            rawDamage,
+            flatArmor: targetCombat.flatArmor,
+            percentArmor: targetCombat.percentArmor,
+            minDamageOnHit: targetCombat.minDamageOnHit,
+        });
+
+        const previousHealth = targetHealth.current;
+        const damage = Math.min(mitigatedDamage, previousHealth);
+
+        targetHealth.current -= damage;
+
+        const targetDefeated = !targetHealth.isAlive;
+        const targetDestroyed =
+            targetDefeated && target.hasComponent(EnemyComponent);
+        let targetDrops = [];
+        const targetPosSnapshot = {
+            x: targetPosition.x,
+            y: targetPosition.y,
+            z: targetPosition.z,
+        };
+
+        if (targetDestroyed) {
+            targetDrops = extractEntityHeldItems(target);
+            this.spatialIndex.removeEntity(target.id);
+            this.entityManager.destroyEntity(target.id);
+        }
+
+        return {
+            success: true,
+            hit: true,
+            attackerId: attacker.id,
+            targetId: target.id,
+            targetName,
+            targetXpReward,
+            targetDrops,
+            targetPosition: targetPosSnapshot,
+            hitChance,
+            rolls: damageRoll.rolls,
+            damageBonus:
+                damageRoll.bonus + attackerCombat.physicalDamageBonus,
+            rawDamage,
+            armorReduced: Math.max(0, rawDamage - mitigatedDamage),
+            damage,
+            remainingHealth: targetDestroyed ? 0 : targetHealth.current,
+            targetDefeated,
+            targetDestroyed,
+        };
+    }
+
+    /**
+     * Executes a melee attack from `attackerId` against `targetId` (plus an extra
+     * off-hand weapon strike every 2nd melee attack when an offhand weapon is equipped).
      */
     attack(attackerId, targetId) {
         if (!Number.isInteger(attackerId) || !Number.isInteger(targetId)) {
@@ -147,95 +244,62 @@ export class CombatSystem {
             return { success: false, reason: "out_of_range" };
         }
 
-        const attackerCombat = this.statResolver.getDerivedCombatStats(attacker);
-        const targetCombat = this.statResolver.getDerivedCombatStats(target);
+        attacker.meleeAttackCount = (attacker.meleeAttackCount ?? 0) + 1;
+        const primary = this.resolveSingleStrike(attacker, target);
 
-        const targetIdentity = target.getComponent(IdentityComponent);
-        const targetName = targetIdentity?.name ?? target.name;
-        const targetEnemyComponent = target.getComponent(EnemyComponent);
-        const targetXpReward = targetEnemyComponent?.xpReward ?? 0;
+        // Off-hand weapons make an extra strike together with the main strike every 2nd turn.
+        const offHandItem = attacker
+            .getComponent(EquipmentComponent)
+            ?.getItemInSlot("offHand");
+        const canOffhandStrike =
+            offHandItem?.handCategory === "weapon" &&
+            offHandItem.damageDice &&
+            attacker.meleeAttackCount % 2 === 0 &&
+            !primary.targetDefeated &&
+            target.active &&
+            targetHealth.isAlive;
 
-        const hitChance = computeHitChance(
-            attackerCombat.toHit,
-            targetCombat.evasion,
-        );
-        const hitRoll = this.rollUnit();
-
-        if (hitRoll >= hitChance) {
+        if (!canOffhandStrike) {
             return {
-                success: true,
-                hit: false,
-                attackerId,
-                targetId,
-                targetName,
-                hitChance,
-                rolls: [],
-                damageBonus: 0,
-                rawDamage: 0,
-                armorReduced: 0,
-                damage: 0,
-                remainingHealth: targetHealth.current,
-                targetDefeated: false,
-                targetDestroyed: false,
+                ...primary,
+                offhandStrike: null,
             };
         }
 
-        const dice = attackerStats.getDamageDice();
-        const damageRoll = this.rollDamage(dice);
-        const rawDamage = Math.max(
-            0,
-            damageRoll.total + attackerCombat.physicalDamageBonus,
-        );
+        // Compute offhand weapon's own To-Hit offset (subtract main hand To-Hit mod if any, add offhand mod).
+        const mainHandItem = attacker
+            .getComponent(EquipmentComponent)
+            ?.getItemInSlot("mainHand");
+        const mainToHitMod =
+            mainHandItem?.handCategory === "weapon"
+                ? (mainHandItem.modifiers ?? [])
+                      .filter((m) => m.stat === "toHit" && m.mode === "add")
+                      .reduce((s, m) => s + m.value, 0)
+                : 0;
+        const offToHitMod = (offHandItem.modifiers ?? [])
+            .filter((m) => m.stat === "toHit" && m.mode === "add")
+            .reduce((s, m) => s + m.value, 0);
 
-        const mitigatedDamage = resolveMitigatedDamage({
-            rawDamage,
-            flatArmor: targetCombat.flatArmor,
-            percentArmor: targetCombat.percentArmor,
-            minDamageOnHit: targetCombat.minDamageOnHit,
+        const secondary = this.resolveSingleStrike(attacker, target, {
+            overrideDice: offHandItem.damageDice,
+            toHitOffset: offToHitMod - mainToHitMod,
         });
 
-        const previousHealth = targetHealth.current;
-        const damage = Math.min(mitigatedDamage, previousHealth);
-
-        targetHealth.current -= damage;
-
-        const targetDefeated = !targetHealth.isAlive;
-        // Enemies are immediately purged from the spatial index and entity manager
-        // on defeat, whereas non-enemy targets (e.g., player) remain for game-over handling.
-        const targetDestroyed =
-            targetDefeated && target.hasComponent(EnemyComponent);
-        let targetDrops = [];
-        const targetPosSnapshot = {
-            x: targetPosition.x,
-            y: targetPosition.y,
-            z: targetPosition.z,
-        };
-
-        if (targetDestroyed) {
-            targetDrops = extractEntityHeldItems(target);
-            this.spatialIndex.removeEntity(targetId);
-            this.entityManager.destroyEntity(targetId);
-        }
-
         return {
-            success: true,
-            hit: true,
-            attackerId,
-            targetId,
-            targetName,
-            targetXpReward,
-            targetDrops,
-            targetPosition: targetPosSnapshot,
-            hitChance,
-            rolls: damageRoll.rolls,
-            damageBonus:
-                damageRoll.bonus + attackerCombat.physicalDamageBonus,
-            rawDamage,
-            armorReduced: Math.max(0, rawDamage - mitigatedDamage),
-            damage,
-            remainingHealth: targetDestroyed ? 0 : targetHealth.current,
-            targetDefeated,
-            targetDestroyed,
+            ...primary,
+            hit: primary.hit || secondary.hit,
+            rolls: primary.hit ? primary.rolls : secondary.rolls,
+            damage: primary.damage + secondary.damage,
+            targetDefeated: secondary.targetDefeated,
+            targetDestroyed: secondary.targetDestroyed,
+            remainingHealth: secondary.remainingHealth,
+            targetXpReward:
+                secondary.targetDestroyed ? secondary.targetXpReward : primary.targetXpReward,
+            targetDrops:
+                secondary.targetDestroyed ? secondary.targetDrops : primary.targetDrops,
+            targetPosition:
+                secondary.targetDestroyed ? secondary.targetPosition : primary.targetPosition,
+            offhandStrike: secondary,
         };
     }
 

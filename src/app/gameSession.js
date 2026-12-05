@@ -25,6 +25,9 @@ import {
 import {
     DEFAULT_PLAYER_BASE_ATTRIBUTES,
     PLACEHOLDER_SKILLS,
+    REGEN_OUT_OF_COMBAT_TICKS,
+    REGEN_TICK_INTERVAL_TICKS,
+    rollOutOfCombatRegen,
 } from "../systems/attributeRules.js";
 import { ActionTimingResolver } from "../systems/actionTimingResolver.js";
 import { InteractionResolver } from "../systems/interactionResolver.js";
@@ -97,6 +100,8 @@ export class GameSession {
 
         this.simulationClock = new SimulationClock(0);
         this.turnScheduler = new TurnScheduler();
+        this.lastCombatWorldTime = 0;
+        this.nextRegenCheckTime = REGEN_OUT_OF_COMBAT_TICKS;
         this.statResolver = new StatResolver();
         this.equipmentSystem = new EquipmentSystem(this.statResolver);
         this.lootSystem = new LootSystem(this.equipmentSystem);
@@ -353,6 +358,103 @@ export class GameSession {
         );
     }
 
+    /** Creates a floor-scoped ground loot bridge so humanoid enemies can scoop and equip drops. */
+    buildLootAccess(level) {
+        return {
+            pickupItemsOnTile: (enemy, enemyPosition) => {
+                if (!level?.groundItems || !enemyPosition) return [];
+                const key = this.getGroundTileKey(
+                    enemyPosition.x,
+                    enemyPosition.y,
+                    enemyPosition.z ?? 0,
+                );
+                const stack = level.groundItems.get(key);
+                if (!stack || stack.length === 0) return [];
+
+                const events = [];
+                for (let i = stack.length - 1; i >= 0; i--) {
+                    const item = stack[i];
+                    if (
+                        !this.equipmentSystem.canCarryAdditionalWeight(
+                            enemy,
+                            item.weight ?? 0,
+                        )
+                    ) {
+                        continue;
+                    }
+                    const outcome = this.lootSystem.acquireGroundItemForActor(
+                        enemy,
+                        item,
+                    );
+                    if (outcome.pickedUp) {
+                        stack.splice(i, 1);
+                        events.push(outcome);
+                    }
+                }
+
+                if (stack.length === 0) {
+                    level.groundItems.delete(key);
+                }
+
+                return events;
+            },
+            findVisibleUpgradeLoot: (
+                enemy,
+                enemyPosition,
+                perceptionSystem,
+                perceptionRange,
+            ) => {
+                if (!level?.groundItems || level.groundItems.size === 0) {
+                    return null;
+                }
+
+                const z = enemyPosition.z ?? 0;
+                let bestTarget = null;
+                let bestDistance = Infinity;
+
+                for (const [key, stack] of level.groundItems.entries()) {
+                    if (!stack || stack.length === 0) continue;
+                    const [x, y, itemZ] = key.split(",").map(Number);
+                    if (itemZ !== z) continue;
+
+                    const distance = Math.max(
+                        Math.abs(x - enemyPosition.x),
+                        Math.abs(y - enemyPosition.y),
+                    );
+                    if (distance === 0 || distance > perceptionRange) continue;
+                    if (distance >= bestDistance) continue;
+
+                    const hasUpgrade = stack.some(
+                        (item) =>
+                            this.lootSystem.findUpgradeSlotForActor(
+                                enemy,
+                                item,
+                            ) !== null &&
+                            this.equipmentSystem.canCarryAdditionalWeight(
+                                enemy,
+                                item.weight ?? 0,
+                            ),
+                    );
+                    if (!hasUpgrade) continue;
+
+                    const targetPos = { x, y, z: itemZ };
+                    if (
+                        perceptionSystem.canSee(
+                            enemyPosition,
+                            targetPos,
+                            perceptionRange,
+                        )
+                    ) {
+                        bestDistance = distance;
+                        bestTarget = targetPos;
+                    }
+                }
+
+                return bestTarget;
+            },
+        };
+    }
+
     /** Creates the floor-scoped gameplay systems for `level`. */
     buildFloorContext(level) {
         return createFloorContext({
@@ -364,6 +466,7 @@ export class GameSession {
             interactionResolver: this.interactionResolver,
             statResolver: this.statResolver,
             combatRandom: this.combatRandom,
+            lootAccess: this.buildLootAccess(level),
             player: this.player,
             isPlayerInvulnerable: () => this.devState.invulnerable,
             eventBus: this.eventBus,
@@ -468,7 +571,7 @@ export class GameSession {
             return {
                 success: true,
                 item,
-                actionCost: 50,
+                actionCost: 0,
                 executionDelay: 0,
             };
         });
@@ -605,6 +708,10 @@ export class GameSession {
         }
 
         if (result.levelsGained > 0) {
+            const health = this.player.getComponent(HealthComponent);
+            if (health && health.isAlive) {
+                health.current = health.maximum;
+            }
             this.log(
                 result.skillPointsGained > 0
                     ? "log.levelUpWithSkill"
@@ -721,8 +828,36 @@ export class GameSession {
 
         let notable = false;
 
+        if (aiResult?.lootEvents?.length > 0) {
+            const playerPos = this.player.getComponent(PositionComponent);
+            const enemyPos = enemy.getComponent(PositionComponent);
+            if (
+                enemyPos &&
+                this.activeContext.perceptionSystem.canSee(
+                    playerPos,
+                    enemyPos,
+                    PLAYER_VISION_RANGE,
+                )
+            ) {
+                notable = true;
+                for (const evt of aiResult.lootEvents) {
+                    this.log(
+                        evt.equipped
+                            ? "log.enemyEquippedItem"
+                            : "log.enemyLootedItem",
+                        {
+                            attacker: aiResult.enemyName,
+                            item: evt.item.name,
+                        },
+                        { category: "loot", worldTime: eventTime },
+                    );
+                }
+            }
+        }
+
         if (aiResult?.action === "attack" && aiResult.success) {
             notable = true;
+            this.recordPlayerCombatActivity(eventTime);
             if (aiResult.hit === false) {
                 this.log(
                     "log.enemyDodge",
@@ -805,6 +940,45 @@ export class GameSession {
         }
     }
 
+    /** Records active combat or visible danger and resets the out-of-combat regen timer. */
+    recordPlayerCombatActivity(worldTime = this.simulationClock.worldTime) {
+        this.lastCombatWorldTime = Math.max(
+            this.lastCombatWorldTime,
+            worldTime,
+        );
+        this.nextRegenCheckTime = Math.max(
+            this.nextRegenCheckTime,
+            this.lastCombatWorldTime + REGEN_OUT_OF_COMBAT_TICKS,
+        );
+    }
+
+    /** Rolls one 5-turn Constitution + Luck HP regeneration test at `worldTime`. */
+    tryOutOfCombatRegenAt(worldTime) {
+        const health = this.player.getComponent(HealthComponent);
+        if (!health || !health.isAlive || health.current >= health.maximum) {
+            return 0;
+        }
+
+        const attributes = this.statResolver.getEffectiveAttributes(this.player);
+        const amount = rollOutOfCombatRegen({
+            constitution: attributes.constitution ?? 0,
+            luck: attributes.luck ?? 0,
+            random: this.combatRandom,
+        });
+        if (amount <= 0) return 0;
+
+        const healed = Math.min(amount, health.maximum - health.current);
+        if (healed > 0) {
+            health.current += healed;
+            this.log(
+                "log.hpRegenerated",
+                { amount: healed },
+                { category: "healing", worldTime },
+            );
+        }
+        return healed;
+    }
+
     /** Advances ongoing floor processes to `worldTime` and tracks player HP loss. */
     stepWorldProcessesAt(worldTime) {
         const health = this.player.getComponent(HealthComponent);
@@ -825,6 +999,16 @@ export class GameSession {
                 worldTime,
             );
             return true;
+        }
+
+        if (hpLost > 0 || this.hasVisibleEnemies()) {
+            this.recordPlayerCombatActivity(worldTime);
+        } else {
+            while (worldTime >= this.nextRegenCheckTime) {
+                const checkTime = this.nextRegenCheckTime;
+                this.nextRegenCheckTime += REGEN_TICK_INTERVAL_TICKS;
+                this.tryOutOfCombatRegenAt(checkTime);
+            }
         }
 
         return false;
@@ -937,6 +1121,7 @@ export class GameSession {
 
         if (actionId === "move") {
             if (result.isAttack) {
+                this.recordPlayerCombatActivity();
                 if (result.hit === false) {
                     this.log(
                         "log.combatMissEnemy",
@@ -965,10 +1150,20 @@ export class GameSession {
                     );
                     this.awardXp(result.targetXpReward ?? 0);
                 } else {
-                    this.log(
-                        "log.combatHitEnemy",
-                        { target: result.targetName, damage: result.damage },
-                        { category: "combat" },
+                    const offhandSuffix = result.offhandStrike?.hit
+                        ? this.t("ui.offhandStrikeHit", {
+                              damage: result.offhandStrike.damage,
+                          })
+                        : "";
+                    this.onLog?.(
+                        `${this.t("log.combatHitEnemy", {
+                            target: result.targetName,
+                            damage: result.damage,
+                        })}${offhandSuffix}`,
+                        {
+                            worldTime: this.simulationClock.worldTime,
+                            category: "combat",
+                        },
                     );
                 }
             }
@@ -1005,33 +1200,82 @@ export class GameSession {
         }
     }
 
-    /** Attempts to pick up the top item under the player without advancing clock. */
-    preparePickupItem() {
-        if (!this.isWaitingForPlayerInput()) {
-            return { accepted: false };
-        }
-
-        const result = this.playerActionSystem.execute(this.player.id, "pickup");
-        if (!result.success) {
-            if (result.reason === "too_heavy" && result.item) {
-                this.log(
-                    "log.tooHeavy",
-                    { item: result.item.name },
-                    { category: "loot" },
-                );
-            } else {
-                this.log("log.nothingToPickup", {}, { category: "loot" });
-            }
-            return { accepted: false };
-        }
-
-        this.logPlayerActionOutcome("pickup", result);
-        return this.schedulePlayerRecovery(result);
+    /** Returns ground items resting directly on the player's current tile. */
+    getGroundItemsAtPlayer() {
+        if (!this.player) return [];
+        const pos = this.player.getComponent(PositionComponent);
+        if (!pos) return [];
+        return this.getGroundItemsAt(pos.x, pos.y, pos.z);
     }
 
-    /** Picks up an item at the player's position and resolves intervening world ticks. */
+    /** Instantly picks up one item (`instanceId` or top stack entry) at 0 time cost. */
+    pickupGroundItem(instanceId = null) {
+        if (!this.isPlayerAlive()) return false;
+
+        const pos = this.player.getComponent(PositionComponent);
+        const key = this.getGroundTileKey(pos.x, pos.y, pos.z);
+        const stack = this.activeLevel.groundItems?.get(key);
+
+        if (!stack || stack.length === 0) {
+            this.log("log.nothingToPickup", {}, { category: "loot" });
+            return false;
+        }
+
+        const index =
+            instanceId === null
+                ? stack.length - 1
+                : stack.findIndex((item) => item.instanceId === instanceId);
+        if (index === -1) return false;
+
+        const item = stack[index];
+        if (
+            !this.equipmentSystem.canCarryAdditionalWeight(
+                this.player,
+                item.weight ?? 0,
+            )
+        ) {
+            this.log("log.tooHeavy", { item: item.name }, { category: "loot" });
+            return false;
+        }
+
+        stack.splice(index, 1);
+        if (stack.length === 0) {
+            this.activeLevel.groundItems.delete(key);
+        }
+
+        this.player.getComponent(InventoryComponent).addItem(item);
+        this.log("log.pickedUp", { item: item.name }, { category: "loot" });
+        return true;
+    }
+
+    /** Instantly picks up all carryable items at the player's current tile at 0 time cost. */
+    pickupAllGroundItems() {
+        if (!this.isPlayerAlive()) return false;
+
+        const items = this.getGroundItemsAtPlayer();
+        if (items.length === 0) {
+            this.log("log.nothingToPickup", {}, { category: "loot" });
+            return false;
+        }
+
+        let pickedCount = 0;
+        for (let i = items.length - 1; i >= 0; i--) {
+            if (this.pickupGroundItem(items[i].instanceId)) {
+                pickedCount += 1;
+            }
+        }
+        return pickedCount > 0;
+    }
+
+    /** Attempts to pick up the top item under the player immediately (0 ticks). */
+    preparePickupItem() {
+        this.pickupItemsAtPlayer();
+        return { accepted: false };
+    }
+
+    /** Instantly picks up the top ground item at the player's position (0 ticks). */
     pickupItemsAtPlayer() {
-        return this.completePreparedAction(this.preparePickupItem());
+        return this.pickupGroundItem(null);
     }
 
     /** Equips an item from the player's backpack into `slotId` (or auto-matched slot). */
@@ -1307,12 +1551,12 @@ export class GameSession {
             playerPosition.y === upStairs.y &&
             playerPosition.z === (upStairs.z ?? 0);
 
-        const canPickup =
-            this.getGroundItemsAt(
-                playerPosition.x,
-                playerPosition.y,
-                playerPosition.z,
-            ).length > 0;
+        const groundItemsHere = this.getGroundItemsAt(
+            playerPosition.x,
+            playerPosition.y,
+            playerPosition.z,
+        );
+        const canPickup = groundItemsHere.length > 0;
 
         return {
             canOpenDoor: openDoorDirections.length > 0,
@@ -1322,6 +1566,7 @@ export class GameSession {
             canDescend,
             canAscend,
             canPickup,
+            groundItemsHere,
         };
     }
 
@@ -1711,6 +1956,11 @@ export class GameSession {
         const attributes = this.statResolver.getEffectiveAttributes(this.player);
         const visibleTiles = this.updatePlayerVisibility();
         const groundItems = this.getAllGroundItemMarkers();
+        const groundItemsHere = this.getGroundItemsAt(
+            playerPosition.x,
+            playerPosition.y,
+            playerPosition.z,
+        );
         const inventory =
             this.player.getComponent(InventoryComponent)?.getItems() ?? [];
         const equipment =
@@ -1744,6 +1994,7 @@ export class GameSession {
             playerPosition,
             enemies,
             groundItems,
+            groundItemsHere,
             visibleTiles,
             exploredTiles: this.activeLevel.exploredTiles,
             revealAll: this.devState.revealAll,

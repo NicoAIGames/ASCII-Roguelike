@@ -136,6 +136,16 @@ export const EN_MESSAGES = Object.freeze({
         "You reached level {level}! (+1 Attribute Point, +1 Skill Point)",
     "log.attributeRaised": "Raised {attribute} to {value}.",
     "log.skillLearned": "Learned {skill} (effect coming soon).",
+    "log.hpRegenerated": "You regenerate {amount} HP.",
+    "log.enemyLootedItem": "The {enemy} picks up {item}.",
+    "log.enemyEquippedItem": "The {enemy} equips {item}.",
+
+    "ui.groundSingle": "Ground: [{glyph}] {name} (P / Pick Up)",
+    "ui.groundMultiple": "Ground ({count}): {names}",
+    "ui.pickupTitle": "Items on Ground",
+    "ui.pickAll": "Pick All",
+    "ui.pickOne": "Take",
+    "ui.offhandStrikeHit": " (off-hand +{damage})",
 
     "ui.startNewRun": "Start New Run",
     "ui.runSummaryTitle": "You Have Fallen",

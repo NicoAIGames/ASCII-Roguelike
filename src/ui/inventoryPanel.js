@@ -95,7 +95,9 @@ export class InventoryPanel {
             const slotLabel =
                 item.slotType === "ring"
                     ? "Ring"
-                    : EQUIPMENT_SLOT_MAP[item.slotType]?.label ?? item.slotType;
+                    : item.slotType === "hand"
+                      ? "Hand (Main/Off)"
+                      : EQUIPMENT_SLOT_MAP[item.slotType]?.label ?? item.slotType;
             title.textContent = `[${item.glyph}] ${item.name} (${slotLabel})`;
 
             const statsLine = document.createElement("div");

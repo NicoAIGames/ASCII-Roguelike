@@ -1,5 +1,6 @@
 import { InventoryComponent } from "../components/inventoryComponent.js";
 import { EquipmentComponent } from "../components/equipmentComponent.js";
+import { RING_SLOT_IDS, getCompatibleSlotIds } from "../items/equipmentSlots.js";
 import { createItemInstance } from "../items/itemDefinitions.js";
 import {
     computeLuckDropSurvivalChance,
@@ -163,8 +164,189 @@ export class LootSystem {
     }
 
     /**
+     * Heuristic combat/value score used by humanoid AI to decide whether a ground
+     * item upgrades an equipped slot (higher is better).
+     */
+    evaluateItemScore(item, slotId = null) {
+        if (!item) return 0;
+
+        let score = 0;
+        if (item.handCategory === "weapon" && item.damageDice) {
+            const avgDice =
+                item.damageDice.count * ((item.damageDice.sides + 1) / 2) +
+                (item.damageDice.bonus ?? 0);
+            score += avgDice * (slotId === "offHand" ? 0.65 : 1.5);
+        }
+
+        const modScale =
+            slotId === "mainHand" && item.handCategory === "shield" ? 2 : 1;
+
+        for (const mod of item.modifiers ?? []) {
+            const val = mod.value * modScale;
+            switch (mod.stat) {
+                case "flatArmor":
+                    score += val * 2.2;
+                    break;
+                case "percentArmor":
+                    score += val * 0.4;
+                    break;
+                case "strength":
+                case "constitution":
+                case "toughness":
+                case "dexterity":
+                    score += val * 2;
+                    break;
+                case "toHit":
+                case "evasion":
+                    score += val * 0.9;
+                    break;
+                default:
+                    score += val * 0.5;
+                    break;
+            }
+        }
+
+        return score;
+    }
+
+    /**
+     * Finds the best slot on `actor` where `item` is an upgrade (either empty
+     * compatible slot or strictly higher score than currently equipped gear).
+     */
+    findUpgradeSlotForActor(actor, item) {
+        const equipment = actor.getComponent(EquipmentComponent);
+        if (!equipment || !item) return null;
+
+        const effectiveAttrs =
+            this.equipmentSystem.statResolver.getEffectiveAttributes(actor);
+        if ((item.strengthReq ?? 0) > effectiveAttrs.strength) {
+            return null;
+        }
+
+        const itemScore = this.evaluateItemScore(item);
+
+        if (item.slotType === "ring") {
+            const emptyRingSlot = RING_SLOT_IDS.find(
+                (slotId) => !equipment.getItemInSlot(slotId),
+            );
+            if (emptyRingSlot) {
+                return itemScore > 0 ? emptyRingSlot : null;
+            }
+
+            let weakestSlot = null;
+            let weakestScore = Infinity;
+            for (const slotId of RING_SLOT_IDS) {
+                const current = equipment.getItemInSlot(slotId);
+                const curScore = this.evaluateItemScore(current, slotId);
+                if (curScore < weakestScore) {
+                    weakestScore = curScore;
+                    weakestSlot = slotId;
+                }
+            }
+            return weakestSlot && itemScore > weakestScore ? weakestSlot : null;
+        }
+
+        if (item.slotType === "hand") {
+            const mainItem = equipment.getItemInSlot("mainHand");
+            const offItem = equipment.getItemInSlot("offHand");
+
+            if (item.handCategory === "weapon") {
+                if (!mainItem) return "mainHand";
+                if (
+                    mainItem.handCategory === "weapon" &&
+                    this.evaluateItemScore(item, "mainHand") >
+                        this.evaluateItemScore(mainItem, "mainHand")
+                ) {
+                    return "mainHand";
+                }
+                if (!offItem) return "offHand";
+                if (
+                    offItem.handCategory === "weapon" &&
+                    this.evaluateItemScore(item, "offHand") >
+                        this.evaluateItemScore(offItem, "offHand")
+                ) {
+                    return "offHand";
+                }
+                return null;
+            }
+
+            if (item.handCategory === "shield") {
+                if (!offItem) return "offHand";
+                if (
+                    offItem.handCategory === "shield" &&
+                    this.evaluateItemScore(item, "offHand") >
+                        this.evaluateItemScore(offItem, "offHand")
+                ) {
+                    return "offHand";
+                }
+                if (!mainItem) return "mainHand";
+                if (
+                    mainItem.handCategory === "shield" &&
+                    this.evaluateItemScore(item, "mainHand") >
+                        this.evaluateItemScore(mainItem, "mainHand")
+                ) {
+                    return "mainHand";
+                }
+                return null;
+            }
+        }
+
+        const compatible = getCompatibleSlotIds(item.slotType);
+        for (const slotId of compatible) {
+            const current = equipment.getItemInSlot(slotId);
+            if (!current) {
+                return slotId;
+            }
+            if (itemScore > this.evaluateItemScore(current, slotId)) {
+                return slotId;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Picks up a ground `item` for `actor` (marking `skipDropDestruction = true`
+     * so stolen/looted items never suffer the random drop destruction penalty),
+     * and equips it if better than existing gear or stores it in inventory.
+     */
+    acquireGroundItemForActor(actor, item) {
+        const inventory = actor.getComponent(InventoryComponent);
+        if (!inventory || !item) {
+            return { pickedUp: false, equipped: false };
+        }
+
+        item.skipDropDestruction = true;
+        inventory.addItem(item);
+
+        const upgradeSlot = this.findUpgradeSlotForActor(actor, item);
+        if (upgradeSlot) {
+            const eq = this.equipmentSystem.equipFromInventory(
+                actor,
+                item.instanceId,
+                upgradeSlot,
+            );
+            if (eq.success) {
+                return {
+                    pickedUp: true,
+                    equipped: true,
+                    slotId: upgradeSlot,
+                    item,
+                };
+            }
+        }
+
+        return {
+            pickedUp: true,
+            equipped: false,
+            item,
+        };
+    }
+
+    /**
      * Rolls each held item for survival against destruction on enemy death,
-     * boosted logarithmically by `playerLuck`.
+     * boosted logarithmically by `playerLuck`. Looted/stolen items
+     * (`skipDropDestruction === true`) always drop intact.
      */
     rollEnemyDrops(
         heldItems,
@@ -182,7 +364,7 @@ export class LootSystem {
         let destroyedCount = 0;
 
         for (const item of heldItems) {
-            if (random() < survivalChance) {
+            if (item.skipDropDestruction || random() < survivalChance) {
                 dropped.push(item);
             } else {
                 destroyedCount += 1;

@@ -67,7 +67,19 @@ export class EquipmentPanel {
         itemStats.className = "attribute-desc";
 
         if (slot.item) {
-            itemTitle.textContent = `[${slot.item.glyph}] ${slot.item.name}`;
+            let modeNote = "";
+            if (slot.item.handCategory === "shield") {
+                modeNote =
+                    slot.id === "mainHand"
+                        ? " [Main-Hand: 2x Shield]"
+                        : " [Off-Hand: 1x Shield]";
+            } else if (
+                slot.item.handCategory === "weapon" &&
+                slot.id === "offHand"
+            ) {
+                modeNote = " [Off-Hand: Extra strike every 2nd turn]";
+            }
+            itemTitle.textContent = `[${slot.item.glyph}] ${slot.item.name}${modeNote}`;
             itemStats.textContent = formatItemSummary(slot.item);
         } else {
             itemTitle.textContent = this.t("ui.emptySlot", "(Empty)");

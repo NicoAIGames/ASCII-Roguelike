@@ -19,6 +19,7 @@ export function createFloorContext({
     interactionResolver = null,
     statResolver = new StatResolver(),
     combatRandom = Math.random,
+    lootAccess = null,
     player,
     isPlayerInvulnerable,
     eventBus = null,
@@ -97,6 +98,7 @@ export function createFloorContext({
         perceptionSystem,
         terrainRegistry,
         archetypeRegistry: enemyArchetypeRegistry,
+        lootAccess,
         perceptionRange,
     });
 

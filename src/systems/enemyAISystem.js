@@ -32,6 +32,7 @@ export class EnemyAISystem {
         perceptionSystem,
         terrainRegistry,
         archetypeRegistry,
+        lootAccess = null,
         perceptionRange = 8,
         maxSearchDistance = 32,
     }) {
@@ -64,6 +65,7 @@ export class EnemyAISystem {
         this.perceptionSystem = perceptionSystem;
         this.terrainRegistry = terrainRegistry;
         this.archetypeRegistry = archetypeRegistry;
+        this.lootAccess = lootAccess;
         this.perceptionRange = perceptionRange;
         this.maxSearchDistance = maxSearchDistance;
 
@@ -108,6 +110,12 @@ export class EnemyAISystem {
 
         if (enemyPosition.z !== playerPosition.z) return null;
 
+        let lootEvents = [];
+        if (enemyComponent.isHumanoid && this.lootAccess) {
+            lootEvents =
+                this.lootAccess.pickupItemsOnTile(enemy, enemyPosition) ?? [];
+        }
+
         const canCurrentlySeePlayer = this.perceptionSystem.canSee(
             enemyPosition,
             playerPosition,
@@ -124,25 +132,17 @@ export class EnemyAISystem {
 
         const rememberedPosition = this.lastKnownPlayerPositions.get(enemy.id);
 
-        // An enemy that has never seen the player has no target.
-        if (!canCurrentlySeePlayer && !rememberedPosition) {
-            return null;
-        }
-
-        const targetPosition = canCurrentlySeePlayer
-            ? playerPosition
-            : rememberedPosition;
-
-        const distance = Math.max(
-            Math.abs(targetPosition.x - enemyPosition.x),
-            Math.abs(targetPosition.y - enemyPosition.y),
+        const distanceToPlayer = Math.max(
+            Math.abs(playerPosition.x - enemyPosition.x),
+            Math.abs(playerPosition.y - enemyPosition.y),
         );
 
-        // Only attack the actual player when currently visible.
-        if (canCurrentlySeePlayer && distance === 1) {
+        // Only attack the actual player when currently visible and adjacent.
+        if (canCurrentlySeePlayer && distanceToPlayer === 1) {
             return {
                 enemyId: enemy.id,
                 enemyName: definition.name,
+                lootEvents,
                 ...this.combatSystem.attack(enemy.id, player.id),
                 action: "attack",
                 actionCost: 100,
@@ -150,14 +150,50 @@ export class EnemyAISystem {
             };
         }
 
+        // Humanoids check for visible dropped gear upgrades on the ground before chasing blindly.
+        let lootTarget = null;
+        if (enemyComponent.isHumanoid && this.lootAccess) {
+            lootTarget = this.lootAccess.findVisibleUpgradeLoot(
+                enemy,
+                enemyPosition,
+                this.perceptionSystem,
+                this.perceptionRange,
+            );
+        }
+
+        // An enemy that has never seen the player AND spots no loot has no target.
+        if (!canCurrentlySeePlayer && !rememberedPosition && !lootTarget) {
+            if (lootEvents.length > 0) {
+                return {
+                    enemyId: enemy.id,
+                    enemyName: definition.name,
+                    lootEvents,
+                    action: "loot",
+                    actionCost: 100,
+                    executionDelay: 0,
+                };
+            }
+            return null;
+        }
+
+        const targetPosition =
+            lootTarget ??
+            (canCurrentlySeePlayer ? playerPosition : rememberedPosition);
+
+        const distance = Math.max(
+            Math.abs(targetPosition.x - enemyPosition.x),
+            Math.abs(targetPosition.y - enemyPosition.y),
+        );
+
         // The enemy reached the last known position but did not
         // find the player. It has lost the trail.
-        if (!canCurrentlySeePlayer && distance === 0) {
+        if (!lootTarget && !canCurrentlySeePlayer && distance === 0) {
             this.lastKnownPlayerPositions.delete(enemy.id);
 
             return {
                 enemyId: enemy.id,
                 enemyName: definition.name,
+                lootEvents,
                 action: "idle",
                 reason: "lost_target",
                 actionCost: 100,
@@ -175,6 +211,7 @@ export class EnemyAISystem {
             return {
                 enemyId: enemy.id,
                 enemyName: definition.name,
+                lootEvents,
                 action: "idle",
                 reason: "no_path",
                 actionCost: 100,
@@ -204,6 +241,7 @@ export class EnemyAISystem {
             return {
                 enemyId: enemy.id,
                 enemyName: definition.name,
+                lootEvents,
                 action: "open_door",
                 actionCost: 100,
                 executionDelay: 0,
@@ -217,9 +255,18 @@ export class EnemyAISystem {
             dy,
         );
 
+        // Immediately scoop up ground items when stepping onto a loot tile.
+        if (movementResult.success && enemyComponent.isHumanoid && this.lootAccess) {
+            const arrivedPos = enemy.getComponent(PositionComponent);
+            const arrivedLoot =
+                this.lootAccess.pickupItemsOnTile(enemy, arrivedPos) ?? [];
+            lootEvents = [...lootEvents, ...arrivedLoot];
+        }
+
         return {
             enemyId: enemy.id,
             enemyName: definition.name,
+            lootEvents,
             action: "move",
             actionCost: 100,
             executionDelay: 0,

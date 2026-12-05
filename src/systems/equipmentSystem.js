@@ -32,6 +32,21 @@ export class EquipmentSystem {
 
             if (equipment) {
                 for (const { slotId, item } of equipment.getEquippedItems()) {
+                    // Off-hand weapons strike via their own every-2nd-turn attack rather
+                    // than passively boosting Main Hand attacks with their To-Hit.
+                    if (
+                        slotId === "offHand" &&
+                        item.handCategory === "weapon"
+                    ) {
+                        continue;
+                    }
+
+                    // Shields grant double modifiers in Main Hand, 1x in Off Hand.
+                    const scale =
+                        slotId === "mainHand" && item.handCategory === "shield"
+                            ? 2
+                            : 1;
+
                     const mods = item.modifiers ?? [];
                     for (let i = 0; i < mods.length; i++) {
                         const mod = mods[i];
@@ -39,7 +54,10 @@ export class EquipmentSystem {
                             id: `${EQUIP_MODIFIER_PREFIX}${slotId}:${i}:${mod.stat}`,
                             stat: mod.stat,
                             mode: mod.mode,
-                            value: mod.value,
+                            value:
+                                mod.mode === "add"
+                                    ? mod.value * scale
+                                    : mod.value,
                         });
                     }
                 }
@@ -50,9 +68,10 @@ export class EquipmentSystem {
             if (!combatStats.naturalDamageDice) {
                 combatStats.naturalDamageDice = combatStats.getDamageDice();
             }
-            const mainHandWeapon = equipment.getItemInSlot("mainHand");
-            if (mainHandWeapon?.damageDice) {
-                combatStats.setDamageDice(mainHandWeapon.damageDice);
+            const mainHandItem = equipment.getItemInSlot("mainHand");
+            // Only a weapon in Main Hand overrides unarmed dice; shields keep unarmed combat stats.
+            if (mainHandItem?.handCategory === "weapon" && mainHandItem.damageDice) {
+                combatStats.setDamageDice(mainHandItem.damageDice);
             } else {
                 combatStats.setDamageDice(combatStats.naturalDamageDice);
             }

@@ -78,6 +78,8 @@
                                 <span id="xp-numbers">0 / 25 XP</span>
                             </div>
                         </div>
+
+                        <div id="ground-loot-banner" hidden></div>
                     </header>
 
                     <div
@@ -596,6 +598,47 @@
                                 </h3>
                                 <div
                                     id="equipment-ring-list"
+                                    class="attribute-list"
+                                ></div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- Multi-item Ground Pickup screen overlay. -->
+                    <section
+                        id="pickup-screen"
+                        class="ui-overlay ui-interactive full-screen-menu"
+                        aria-label="Items on Ground"
+                        aria-hidden="true"
+                        hidden
+                    >
+                        <div class="menu-card menu-card-wide">
+                            <header class="menu-card-header">
+                                <h2 data-i18n="ui.pickupTitle">Items on Ground</h2>
+                                <button
+                                    id="close-pickup"
+                                    class="menu-secondary-btn"
+                                    type="button"
+                                    data-i18n="ui.back"
+                                >
+                                    Back
+                                </button>
+                            </header>
+
+                            <div class="menu-card-body">
+                                <div class="attribute-toolbar">
+                                    <button
+                                        id="pickup-pick-all"
+                                        class="menu-secondary-btn is-compact is-equip"
+                                        type="button"
+                                        data-i18n="ui.pickAll"
+                                    >
+                                        Pick All
+                                    </button>
+                                </div>
+
+                                <div
+                                    id="pickup-list"
                                     class="attribute-list"
                                 ></div>
                             </div>

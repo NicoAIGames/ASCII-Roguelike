@@ -18,6 +18,8 @@ import {
     computeDerivedAttributeStats,
     computeHitChance,
     resolveMitigatedDamage,
+    getRegenStepSuccessChance,
+    rollOutOfCombatRegen,
 } from "../../src/systems/attributeRules.js";
 
 test("AttributeComponent stores all 8 uncapped attributes cleanly", () => {
@@ -129,4 +131,37 @@ test("Hit chance and dual armor mitigation handle trade-offs and chip floor prop
         }),
         0,
     );
+});
+
+test("Out-of-combat Constitution regen heals 0 at CON 0, 1 at CON 1, compounds 1% per 5 ranks, and doubles at 1000 Luck", () => {
+    assert.equal(rollOutOfCombatRegen({ constitution: 0 }), 0);
+    assert.equal(
+        rollOutOfCombatRegen({ constitution: 1, random: () => 0.999 }),
+        1,
+    );
+
+    // Base first extra point (step 1 unlocked at CON 2) starts at 25%.
+    assert.ok(Math.abs(getRegenStepSuccessChance(1, 2, 0) - 0.25) < 1e-9);
+    // Step 2 (unlocked at CON 3) starts at half (12.5%).
+    assert.ok(Math.abs(getRegenStepSuccessChance(2, 3, 0) - 0.125) < 1e-9);
+
+    // 5 ranks above unlock (CON 7 for step 1): difficulty 0.75 * 0.99 = 0.7425 -> success 0.2575.
+    const step1AtCon7 = getRegenStepSuccessChance(1, 7, 0);
+    assert.ok(Math.abs(step1AtCon7 - (1 - 0.75 * 0.99)) < 1e-9);
+
+    // 10 ranks above unlock (CON 12 for step 1): difficulty 0.75 * 0.99^2.
+    const step1AtCon12 = getRegenStepSuccessChance(1, 12, 0);
+    assert.ok(Math.abs(step1AtCon12 - (1 - 0.75 * 0.99 * 0.99)) < 1e-9);
+
+    // Luck 1000 doubles success chance (0.25 -> 0.50); Luck 3000 scales further smoothly.
+    assert.ok(Math.abs(getRegenStepSuccessChance(1, 2, 1000) - 0.5) < 1e-9);
+    assert.ok(getRegenStepSuccessChance(1, 2, 3000) > 0.5);
+
+    // Sequential stopping: roll=0.10 passes step 1 (0.25+) and step 2 (0.125+), fails step 3 (~0.0625) -> 3 HP.
+    const healed = rollOutOfCombatRegen({
+        constitution: 5,
+        luck: 0,
+        random: () => 0.1,
+    });
+    assert.equal(healed, 3);
 });

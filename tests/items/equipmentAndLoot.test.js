@@ -11,6 +11,10 @@ import { EquipmentComponent } from "../../src/components/equipmentComponent.js";
 import { StatResolver } from "../../src/systems/statResolver.js";
 import { EquipmentSystem } from "../../src/systems/equipmentSystem.js";
 import { LootSystem } from "../../src/systems/lootSystem.js";
+import { CombatSystem } from "../../src/systems/combatSystem.js";
+import { PositionComponent } from "../../src/components/positionComponent.js";
+import { SpatialIndex } from "../../src/world/spatialIndex.js";
+import { GridWorld } from "../../src/world/gridWorld.js";
 import {
     ALL_EQUIPMENT_SLOTS,
     RING_SLOT_IDS,
@@ -122,4 +126,112 @@ test("LootSystem gears weak/basic humanoids and scales drop survival logarithmic
     });
     assert.equal(highLuckDrops.dropped.length, 10);
     assert.equal(highLuckDrops.destroyedCount, 0);
+
+    // Stolen/picked ground items never suffer drop destruction even at 0 Luck & roll 0.99.
+    const stolenItem = createItemInstance("goblin_shiv");
+    stolenItem.skipDropDestruction = true;
+    const mixedDrops = lootSystem.rollEnemyDrops(
+        [stolenItem, createItemInstance("goblin_shiv")],
+        { playerLuck: 0, random: () => 0.99 },
+    );
+    assert.equal(mixedDrops.dropped.length, 1);
+    assert.equal(mixedDrops.dropped[0].instanceId, stolenItem.instanceId);
+});
+
+test("Dual-mode hands: shields double in mainHand, stack with 2 shields while keeping unarmed combat, and offhand weapons strike every 2nd turn", () => {
+    const entityManager = new EntityManager();
+    const statResolver = new StatResolver();
+    const equipmentSystem = new EquipmentSystem(statResolver);
+
+    const world = new GridWorld(5, 5, 1, "floor");
+    const spatialIndex = new SpatialIndex(world, entityManager);
+    const combatSystem = new CombatSystem({
+        entityManager,
+        spatialIndex,
+        statResolver,
+        random: () => 0,
+    });
+
+    const fighter = entityManager.createEntity("ShieldBrawler");
+    fighter.addComponent(new PositionComponent(1, 1, 0));
+    fighter.addComponent(
+        new AttributeComponent({ strength: 1, toughness: 1, dexterity: 1 }),
+    );
+    fighter.addComponent(new StatModifierComponent());
+    fighter.addComponent(
+        new CombatStatsComponent({ damageDice: { count: 1, sides: 4, bonus: 0 } }),
+    );
+    fighter.addComponent(new HealthComponent(30, 30));
+    fighter.addComponent(new InventoryComponent());
+    fighter.addComponent(new EquipmentComponent());
+    spatialIndex.addEntity(fighter);
+
+    const baseStats = statResolver.getDerivedCombatStats(fighter);
+    const inv = fighter.getComponent(InventoryComponent);
+    const equip = fighter.getComponent(EquipmentComponent);
+
+    // Equip Wooden Buckler (+1 flatArmor, +5% percentArmor, -1 toHit) in mainHand -> 2x (+2 flat, +10%).
+    const mainShield = createItemInstance("wooden_buckler");
+    inv.addItem(mainShield);
+    assert.equal(
+        equipmentSystem.equipFromInventory(fighter, mainShield.instanceId, "mainHand")
+            .success,
+        true,
+    );
+    assert.equal(
+        statResolver.getDerivedCombatStats(fighter).flatArmor,
+        baseStats.flatArmor + 2,
+    );
+    assert.equal(
+        statResolver.getDerivedCombatStats(fighter).percentArmor,
+        baseStats.percentArmor + 10,
+    );
+
+    // Equip second Wooden Buckler in offHand -> 1x stacks (+2 + 1 = +3 flat, +15%), still unarmed dice!
+    const offShield = createItemInstance("wooden_buckler");
+    inv.addItem(offShield);
+    assert.equal(
+        equipmentSystem.equipFromInventory(fighter, offShield.instanceId, "offHand")
+            .success,
+        true,
+    );
+    assert.equal(
+        statResolver.getDerivedCombatStats(fighter).flatArmor,
+        baseStats.flatArmor + 3,
+    );
+    assert.equal(
+        statResolver.getDerivedCombatStats(fighter).percentArmor,
+        baseStats.percentArmor + 15,
+    );
+    assert.deepEqual(fighter.getComponent(CombatStatsComponent).damageDice, {
+        count: 1,
+        sides: 4,
+        bonus: 0,
+    });
+
+    // Swap mainHand + offHand to weapons: offhand fires an extra strike on every 2nd attack!
+    equipmentSystem.unequipToInventory(fighter, "mainHand");
+    equipmentSystem.unequipToInventory(fighter, "offHand");
+    const sword = createItemInstance("rusty_shortsword");
+    const shiv = createItemInstance("goblin_shiv");
+    inv.addItem(sword);
+    inv.addItem(shiv);
+    equipmentSystem.equipFromInventory(fighter, sword.instanceId, "mainHand");
+    equipmentSystem.equipFromInventory(fighter, shiv.instanceId, "offHand");
+
+    const dummy = entityManager.createEntity("Dummy");
+    dummy.addComponent(new PositionComponent(2, 1, 0));
+    dummy.addComponent(new AttributeComponent({ toughness: 0 }));
+    dummy.addComponent(new StatModifierComponent());
+    dummy.addComponent(new CombatStatsComponent());
+    dummy.addComponent(new HealthComponent(200, 200));
+    spatialIndex.addEntity(dummy);
+
+    const firstAttack = combatSystem.attack(fighter.id, dummy.id);
+    assert.equal(firstAttack.hit, true);
+    assert.equal(firstAttack.offhandStrike, null);
+
+    const secondAttack = combatSystem.attack(fighter.id, dummy.id);
+    assert.equal(secondAttack.hit, true);
+    assert.ok(secondAttack.offhandStrike?.hit);
 });

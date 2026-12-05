@@ -1425,3 +1425,21 @@ body {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
+
+#ground-loot-banner {
+    padding: 4px 10px;
+    border: 1px solid rgba(255, 209, 102, 0.35);
+    border-radius: 4px;
+    background: rgba(34, 28, 12, 0.86);
+    color: #ffd166;
+    font-size: 13px;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#game-ui.platform-mobile.orientation-portrait #ground-loot-banner {
+    font-size: 12px;
+    padding: 3px 8px;
+}

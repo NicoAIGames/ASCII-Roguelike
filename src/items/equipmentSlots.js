@@ -22,8 +22,8 @@ export const RING_SLOT_IDS = Object.freeze(
 );
 
 export const CORE_EQUIPMENT_SLOTS = Object.freeze([
-    { id: "mainHand", label: "Main Hand", labelKey: "slot.mainHand", slotType: "mainHand" },
-    { id: "offHand", label: "Off Hand", labelKey: "slot.offHand", slotType: "offHand" },
+    { id: "mainHand", label: "Main Hand", labelKey: "slot.mainHand", slotType: "hand" },
+    { id: "offHand", label: "Off Hand", labelKey: "slot.offHand", slotType: "hand" },
     { id: "missileWeapon", label: "Missile Weapon", labelKey: "slot.missileWeapon", slotType: "missileWeapon" },
     { id: "ammunition", label: "Ammunition", labelKey: "slot.ammunition", slotType: "ammunition" },
     { id: "thrownWeapon", label: "Thrown Weapon", labelKey: "slot.thrownWeapon", slotType: "thrownWeapon" },

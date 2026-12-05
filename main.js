@@ -32,6 +32,11 @@ function collectElements() {
         equipmentSummary: document.getElementById("equipment-summary"),
         equipmentBodyList: document.getElementById("equipment-body-list"),
         equipmentRingList: document.getElementById("equipment-ring-list"),
+        pickupScreen: document.getElementById("pickup-screen"),
+        closePickupButton: document.getElementById("close-pickup"),
+        pickupPickAllButton: document.getElementById("pickup-pick-all"),
+        pickupList: document.getElementById("pickup-list"),
+        groundLootBanner: document.getElementById("ground-loot-banner"),
         levelUpButton: document.getElementById("level-up-button"),
         closeLevelUpButton: document.getElementById("close-level-up"),
         mobileLevelUpButton: document.getElementById("mobile-level-up-button"),
@@ -165,6 +170,7 @@ async function initializeGame() {
             snapshot.dungeonInfo,
             snapshot.health,
             snapshot.experience,
+            snapshot.groundItemsHere,
         );
 
         renderer.render(

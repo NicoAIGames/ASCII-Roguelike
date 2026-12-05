@@ -10,6 +10,8 @@ import { ATTRIBUTE_IDS } from "../components/attributeComponent.js";
 export const STARTING_FREE_ATTRIBUTE_POINTS = ATTRIBUTE_IDS.length;
 export const LEVEL_UP_ATTRIBUTE_POINTS = 1;
 export const LEVEL_UP_SKILL_INTERVAL = 5;
+export const REGEN_OUT_OF_COMBAT_TICKS = 500;
+export const REGEN_TICK_INTERVAL_TICKS = 500;
 
 export const DEFAULT_PLAYER_BASE_ATTRIBUTES = Object.freeze({
     strength: 1,
@@ -224,4 +226,62 @@ export function resolveMitigatedDamage({
     const floorDamage = Math.max(0, Math.floor(minDamageOnHit));
 
     return Math.max(floorDamage, afterFlat);
+}
+
+/**
+ * Computes the probability `[0, 0.99]` of passing extra HP regeneration test
+ * `stepIndex` (`1` = 2nd HP, unlocked at `CON 2`), starting at `25% * (0.5^(stepIndex-1))`,
+ * compounding `1%` relative reduction in failure difficulty every `5` CON ranks past
+ * unlock (`0.99^(ranksPastUnlock / 5)`), and scaled subtly by Luck (`1.0x` at `0`,
+ * `2.0x` at `1000`, logarithmic beyond `1000`).
+ */
+export function getRegenStepSuccessChance(
+    stepIndex,
+    constitution = 0,
+    luck = 0,
+) {
+    const conRank = Math.floor(Math.max(0, constitution));
+    if (conRank < stepIndex + 1 || stepIndex < 1) {
+        return 0;
+    }
+
+    const baseSuccess = 0.25 * Math.pow(0.5, stepIndex - 1);
+    const ranksPastUnlock = Math.max(0, conRank - (stepIndex + 1));
+    const difficultyMultiplier = Math.pow(0.99, ranksPastUnlock / 5);
+    const chanceWithCon = 1 - (1 - baseSuccess) * difficultyMultiplier;
+
+    const safeLuck = Math.max(0, luck);
+    const luckMultiplier =
+        safeLuck <= 1000
+            ? 1 + safeLuck / 1000
+            : 2 + Math.log1p((safeLuck - 1000) / 1000);
+
+    return Math.min(0.99, Math.max(0, chanceWithCon * luckMultiplier));
+}
+
+/**
+ * Rolls out-of-combat HP regeneration on a 5-turn regen boundary.
+ * Returns `0` at `CON <= 0`, always `1` at `CON === 1`, and `1..CON` via
+ * sequential per-point tests for `CON >= 2`.
+ */
+export function rollOutOfCombatRegen({
+    constitution = 0,
+    luck = 0,
+    random = Math.random,
+} = {}) {
+    const conRank = Math.floor(Math.max(0, constitution));
+    if (conRank <= 0) return 0;
+    if (conRank === 1) return 1;
+
+    let heal = 1;
+    for (let step = 1; step <= conRank - 1; step++) {
+        const chance = getRegenStepSuccessChance(step, conRank, luck);
+        if (random() < chance) {
+            heal += 1;
+        } else {
+            break;
+        }
+    }
+
+    return heal;
 }

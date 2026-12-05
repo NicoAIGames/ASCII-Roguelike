@@ -8,6 +8,7 @@ import { AttributeAllocationPanel } from "../ui/attributeAllocationPanel.js";
 import { LevelUpPanel } from "../ui/levelUpPanel.js";
 import { InventoryPanel } from "../ui/inventoryPanel.js";
 import { EquipmentPanel } from "../ui/equipmentPanel.js";
+import { PickupPanel } from "../ui/pickupPanel.js";
 import { FullscreenController } from "./fullscreenController.js";
 import { computeViewportProfile } from "./viewportProfile.js";
 
@@ -22,6 +23,7 @@ export const GAME_SCREENS = Object.freeze({
     LEVEL_UP: "level_up",
     INVENTORY: "inventory",
     EQUIPMENT: "equipment",
+    PICKUP: "pickup",
     ACTION_LOG: "action_log",
     SETTINGS: "settings",
     MOBILE_MENU: "mobile_menu",
@@ -183,6 +185,33 @@ export class ScreenController {
                       },
                   })
                 : null;
+
+        this.pickupPanel =
+            elements.pickupScreen && elements.pickupList
+                ? new PickupPanel({
+                      panel: elements.pickupScreen,
+                      listElement: elements.pickupList,
+                      pickAllButton: elements.pickupPickAllButton,
+                      translator,
+                      onPickItem: (instanceId) => {
+                          if (!this.session?.pickupGroundItem(instanceId)) {
+                              return this.session?.getRenderSnapshot() ?? null;
+                          }
+                          this.onRender?.();
+                          return this.session.getRenderSnapshot();
+                      },
+                      onPickAll: () => {
+                          this.session?.pickupAllGroundItems();
+                          this.onRender?.();
+                          return this.session?.getRenderSnapshot() ?? null;
+                      },
+                      onEmpty: () => {
+                          this.setScreen(
+                              this.returnScreen ?? GAME_SCREENS.GAMEPLAY,
+                          );
+                      },
+                  })
+                : null;
         this.refreshCreationBadges();
 
         this.mobileControls = null;
@@ -287,17 +316,7 @@ export class ScreenController {
                     this.onRender?.();
                 },
                 onPickup: () => {
-                    const activeSession = this.session;
-                    const activeWave = this.waveController;
-                    if (!activeSession || activeWave?.isBusy()) return;
-                    if (activeWave) {
-                        activeWave.runAction(() =>
-                            activeSession.preparePickupItem(),
-                        );
-                    } else {
-                        activeSession.pickupItemsAtPlayer();
-                        this.onRender?.();
-                    }
+                    this.triggerPickup();
                 },
             });
         }
@@ -473,6 +492,10 @@ export class ScreenController {
         });
 
         closeEquipmentButton?.addEventListener("click", () => {
+            this.setScreen(this.returnScreen ?? GAME_SCREENS.GAMEPLAY);
+        });
+
+        closePickupButton?.addEventListener("click", () => {
             this.setScreen(this.returnScreen ?? GAME_SCREENS.GAMEPLAY);
         });
 
@@ -676,6 +699,12 @@ export class ScreenController {
             this.equipmentPanel?.close();
         }
 
+        if (screen === GAME_SCREENS.PICKUP && this.session) {
+            this.pickupPanel?.open(this.session.getRenderSnapshot());
+        } else {
+            this.pickupPanel?.close();
+        }
+
         if (screen === GAME_SCREENS.ACTION_LOG) {
             this.actionLogPanel.open();
         } else {
@@ -749,7 +778,8 @@ export class ScreenController {
             this.currentScreen === GAME_SCREENS.MOBILE_MENU ||
             this.currentScreen === GAME_SCREENS.LEVEL_UP ||
             this.currentScreen === GAME_SCREENS.INVENTORY ||
-            this.currentScreen === GAME_SCREENS.EQUIPMENT
+            this.currentScreen === GAME_SCREENS.EQUIPMENT ||
+            this.currentScreen === GAME_SCREENS.PICKUP
         ) {
             this.setScreen(this.returnScreen ?? GAME_SCREENS.GAMEPLAY);
         }
@@ -774,6 +804,30 @@ export class ScreenController {
         if (!this.session) return;
         this.returnScreen = returnScreen;
         this.setScreen(GAME_SCREENS.EQUIPMENT);
+    }
+
+    /** Opens the ground Pickup overlay listing all items at the player's feet. */
+    openPickupScreen(returnScreen = GAME_SCREENS.GAMEPLAY) {
+        if (!this.session) return;
+        this.returnScreen = returnScreen;
+        this.setScreen(GAME_SCREENS.PICKUP);
+    }
+
+    /** Instantly picks up a single item at feet (`0` ticks) or opens Pickup menu for stacks. */
+    triggerPickup() {
+        if (!this.session || this.waveController?.isBusy()) return;
+        const items = this.session.getGroundItemsAtPlayer();
+        if (items.length === 0) {
+            this.session.pickupItemsAtPlayer();
+            this.onRender?.();
+            return;
+        }
+        if (items.length === 1) {
+            this.session.pickupGroundItem(items[0].instanceId);
+            this.onRender?.();
+            return;
+        }
+        this.openPickupScreen(GAME_SCREENS.GAMEPLAY);
     }
 
     /** Restores the main gameplay screen. */
@@ -887,8 +941,13 @@ export class ScreenController {
         });
     }
 
-    /** Refreshes the HUD's dungeon title, floor level, health bar, level, and XP progress. */
-    updateHUD(dungeonInfo, health, experience = null) {
+    /** Refreshes the HUD's dungeon title, floor level, health bar, level, XP, and ground loot notice. */
+    updateHUD(
+        dungeonInfo,
+        health,
+        experience = null,
+        groundItemsHere = [],
+    ) {
         const {
             dungeonNameElement,
             dungeonLevelElement,
@@ -901,6 +960,7 @@ export class ScreenController {
             xpNumbersElement,
             levelUpButton,
             mobileLevelUpButton,
+            groundLootBanner,
         } = this.elements;
 
         const percentage = Math.max(
@@ -960,6 +1020,34 @@ export class ScreenController {
                               count: unspentTotal,
                           })
                         : this.translator.t("ui.levelUp");
+            }
+        }
+
+        if (groundLootBanner) {
+            if (!groundItemsHere || groundItemsHere.length === 0) {
+                groundLootBanner.hidden = true;
+                groundLootBanner.textContent = "";
+            } else if (groundItemsHere.length === 1) {
+                const item = groundItemsHere[0];
+                groundLootBanner.hidden = false;
+                groundLootBanner.textContent = this.translator.t(
+                    "ui.groundSingle",
+                    {
+                        glyph: item.glyph,
+                        name: item.name,
+                    },
+                );
+            } else {
+                groundLootBanner.hidden = false;
+                groundLootBanner.textContent = this.translator.t(
+                    "ui.groundMultiple",
+                    {
+                        count: groundItemsHere.length,
+                        names: groundItemsHere
+                            .map((item) => item.name)
+                            .join(", "),
+                    },
+                );
             }
         }
     }

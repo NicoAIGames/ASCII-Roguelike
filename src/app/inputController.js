@@ -188,14 +188,7 @@ export function attachGameInput({
 
         if (action === "pickup_item") {
             event.preventDefault();
-            if (activeWaveController) {
-                activeWaveController.runAction(() =>
-                    activeSession.preparePickupItem(),
-                );
-            } else {
-                activeSession.pickupItemsAtPlayer();
-                onRender();
-            }
+            screenController.triggerPickup();
             return;
         }
 
