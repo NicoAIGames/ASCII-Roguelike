@@ -25,6 +25,7 @@ function collectElements() {
         inventoryScreen: document.getElementById("inventory-screen"),
         inventoryWeight: document.getElementById("inventory-weight"),
         inventoryDetail: document.getElementById("inventory-detail"),
+        inventoryHandChoice: document.getElementById("inventory-hand-choice"),
         inventoryList: document.getElementById("inventory-list"),
         equipmentButton: document.getElementById("equipment-button"),
         closeEquipmentButton: document.getElementById("close-equipment"),

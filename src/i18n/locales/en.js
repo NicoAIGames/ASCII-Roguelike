@@ -140,8 +140,10 @@ export const EN_MESSAGES = Object.freeze({
     "log.enemyLootedItem": "The {enemy} picks up {item}.",
     "log.enemyEquippedItem": "The {enemy} equips {item}.",
 
-    "ui.groundSingle": "Ground: [{glyph}] {name} (P / Pick Up)",
-    "ui.groundMultiple": "Ground ({count}): {names}",
+    "ui.groundSingle": "Ground: [{glyph}] {name}",
+    "ui.groundMultiple": "Ground: {count} items",
+    "ui.pickupBtnSingle": "Pick up item {name}",
+    "ui.pickupBtnMultiple": "Pick up {count} items",
     "ui.pickupTitle": "Items on Ground",
     "ui.pickAll": "Pick All",
     "ui.pickOne": "Take",

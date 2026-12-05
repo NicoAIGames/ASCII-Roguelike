@@ -31,6 +31,10 @@ export class MobileControls {
         onCancelDoor,
         onChangeFloor,
         onPickup = null,
+        canHoldRepeat = null,
+        canStepHoldRepeat = null,
+        holdDelayMs = 240,
+        repeatPollMs = 40,
     }) {
         if (!container || !dpadElement || !contextActionsElement) {
             throw new TypeError(
@@ -54,17 +58,34 @@ export class MobileControls {
         this.onCancelDoor = onCancelDoor;
         this.onChangeFloor = onChangeFloor;
         this.onPickup = onPickup;
+        this.canHoldRepeat = canHoldRepeat;
+        this.canStepHoldRepeat = canStepHoldRepeat;
+        this.holdDelayMs = holdDelayMs;
+        this.repeatPollMs = repeatPollMs;
 
         this.pendingDoorAction = null;
         this.directionButtons = [];
         this.centerButton = null;
+        this.holdDelayTimer = null;
+        this.holdRepeatTimer = null;
 
         this.buildDpad();
         this.bindActionButtons();
     }
 
-    t(key, fallback) {
-        return this.translator ? this.translator.t(key) : fallback;
+    t(key, fallback, params = {}) {
+        return this.translator ? this.translator.t(key, params) : fallback;
+    }
+
+    clearHoldTimers() {
+        if (this.holdDelayTimer !== null) {
+            clearTimeout(this.holdDelayTimer);
+            this.holdDelayTimer = null;
+        }
+        if (this.holdRepeatTimer !== null) {
+            clearInterval(this.holdRepeatTimer);
+            this.holdRepeatTimer = null;
+        }
     }
 
     buildDpad() {
@@ -93,9 +114,60 @@ export class MobileControls {
                 button.setAttribute("aria-label", slot.key);
                 button.dataset.dx = String(slot.dx);
                 button.dataset.dy = String(slot.dy);
+
+                let movedDuringHold = false;
+                let ignoreNextClick = false;
+                let pointerDownActive = false;
+
+                const endHold = (triggerIfQuickTap = false) => {
+                    if (!pointerDownActive) return;
+                    pointerDownActive = false;
+                    this.clearHoldTimers();
+                    if (triggerIfQuickTap && !movedDuringHold) {
+                        this.onDirection?.(slot.dx, slot.dy);
+                    }
+                    movedDuringHold = false;
+                };
+
+                button.addEventListener("pointerdown", (event) => {
+                    event.preventDefault?.();
+                    this.clearHoldTimers();
+                    pointerDownActive = true;
+                    movedDuringHold = false;
+                    ignoreNextClick = true;
+
+                    this.holdDelayTimer = setTimeout(() => {
+                        this.holdDelayTimer = null;
+                        if (!pointerDownActive) return;
+                        movedDuringHold = true;
+                        this.onDirection?.(slot.dx, slot.dy);
+
+                        if (this.canHoldRepeat?.()) {
+                            this.holdRepeatTimer = setInterval(() => {
+                                if (!pointerDownActive || !this.canHoldRepeat?.()) {
+                                    this.clearHoldTimers();
+                                    return;
+                                }
+                                if (this.canStepHoldRepeat?.() ?? true) {
+                                    this.onDirection?.(slot.dx, slot.dy);
+                                }
+                            }, this.repeatPollMs);
+                        }
+                    }, this.holdDelayMs);
+                });
+
+                button.addEventListener("pointerup", () => endHold(true));
+                button.addEventListener("pointercancel", () => endHold(false));
+                button.addEventListener("pointerleave", () => endHold(false));
+
                 button.addEventListener("click", () => {
+                    if (ignoreNextClick) {
+                        ignoreNextClick = false;
+                        return;
+                    }
                     this.onDirection?.(slot.dx, slot.dy);
                 });
+
                 this.directionButtons.push({
                     button,
                     dx: slot.dx,
@@ -130,11 +202,14 @@ export class MobileControls {
     }
 
     setVisible(visible) {
+        if (!visible) {
+            this.clearHoldTimers();
+        }
         this.container.hidden = !visible;
     }
 
     /**
-     * Updates contextual button visibility and D-pad door-targeting highlights.
+     * Updates contextual button visibility, pickup item/count prompt, and D-pad door highlights.
      */
     update({
         canOpenDoor = false,
@@ -144,12 +219,18 @@ export class MobileControls {
         canDescend = false,
         canAscend = false,
         canPickup = false,
+        groundItemsHere = [],
+        doorPopupOpen = false,
         pendingDoorAction = null,
     } = {}) {
         this.pendingDoorAction = pendingDoorAction;
 
-        const showOpen = canOpenDoor || pendingDoorAction === "open_door";
-        const showClose = canCloseDoor || pendingDoorAction === "close_door";
+        const showOpen =
+            !doorPopupOpen &&
+            (canOpenDoor || pendingDoorAction === "open_door");
+        const showClose =
+            !doorPopupOpen &&
+            (canCloseDoor || pendingDoorAction === "close_door");
 
         if (this.openDoorButton) {
             this.openDoorButton.hidden = !showOpen;
@@ -177,6 +258,21 @@ export class MobileControls {
 
         if (this.pickupButton) {
             this.pickupButton.hidden = !canPickup;
+            if (groundItemsHere.length === 1) {
+                this.pickupButton.textContent = this.t(
+                    "ui.pickupBtnSingle",
+                    `Pick up item ${groundItemsHere[0].name}`,
+                    { name: groundItemsHere[0].name },
+                );
+            } else if (groundItemsHere.length > 1) {
+                this.pickupButton.textContent = this.t(
+                    "ui.pickupBtnMultiple",
+                    `Pick up ${groundItemsHere.length} items`,
+                    { count: groundItemsHere.length },
+                );
+            } else {
+                this.pickupButton.textContent = this.t("ui.pickupBtn", "Pick Up");
+            }
         }
 
         this.contextActionsElement.hidden = !(

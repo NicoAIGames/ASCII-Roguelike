@@ -10,7 +10,7 @@ import { ATTRIBUTE_IDS } from "../components/attributeComponent.js";
 export const STARTING_FREE_ATTRIBUTE_POINTS = ATTRIBUTE_IDS.length;
 export const LEVEL_UP_ATTRIBUTE_POINTS = 1;
 export const LEVEL_UP_SKILL_INTERVAL = 5;
-export const REGEN_OUT_OF_COMBAT_TICKS = 500;
+export const REGEN_OUT_OF_COMBAT_TICKS = 1000;
 export const REGEN_TICK_INTERVAL_TICKS = 500;
 
 export const DEFAULT_PLAYER_BASE_ATTRIBUTES = Object.freeze({
@@ -77,8 +77,8 @@ export const ITEM_RANK_ORDER = Object.freeze({
     quality: 2,
 });
 
-const ITEM_RANK_BASE_DROP_CHANCE = Object.freeze([0.25, 0.15, 0.06]);
-const ITEM_RANK_BASE_SPAWN_CHANCE = Object.freeze([0.45, 0.18, 0.08]);
+const ITEM_RANK_BASE_DROP_CHANCE = Object.freeze([0.3, 0.15, 0.06]);
+const ITEM_RANK_BASE_SPAWN_CHANCE = Object.freeze([0.42, 0.18, 0.08]);
 
 /**
  * Resolves a numeric tier rank index (`0` = weak, `1` = basic, `2` = quality, ...).
@@ -100,10 +100,11 @@ export function getItemRankDoubleAtLuck(tierOrRank = "basic") {
 }
 
 /**
- * Shared decade-doubling Luck multiplier:
- * - Scales from `1x` at `luck = 0` to `2x` at `luck = doubleAtLuck`.
- * - Past `doubleAtLuck`, doubles on every 10x increase in Luck
- *   (`4x` at `10 * doubleAtLuck`, `8x` at `100 * doubleAtLuck`, etc.).
+ * Single smooth Luck factor applied identically before and after `doubleAtLuck`:
+ * `M(L) = 2^(log10(1 + 9 * L / doubleAtLuck))`.
+ * - At `L = 0`: `1x`
+ * - At `L = doubleAtLuck`: exact `2x`
+ * - Past `doubleAtLuck`: keeps trying to double on every 10x Luck (`~3.89x` at 10x, `~7.75x` at 100x).
  */
 export function computeDecadeDoublingLuckMultiplier(
     luck = 0,
@@ -111,10 +112,32 @@ export function computeDecadeDoublingLuckMultiplier(
 ) {
     const safeLuck = Math.max(0, luck);
     const threshold = Math.max(1, doubleAtLuck);
-    if (safeLuck <= threshold) {
-        return 1 + safeLuck / threshold;
+    return Math.pow(2, Math.log10(1 + (9 * safeLuck) / threshold));
+}
+
+/**
+ * Applies Luck to a base probability `[0, 1)` cleanly:
+ * preserves the first doubling (`2 * baseChance`, capped at `0.85`) when
+ * achievable, then bends with asymptotic diminishing returns (`pivot + h * e / (h + e)`)
+ * so higher decades still matter strongly and approach 100% without ever hitting 100%.
+ */
+export function applyLuckProbabilityCurve(
+    baseChance,
+    luck = 0,
+    doubleAtLuck = 100,
+) {
+    const base = Math.min(0.95, Math.max(0.001, baseChance));
+    const multiplier = computeDecadeDoublingLuckMultiplier(luck, doubleAtLuck);
+    const raw = base * multiplier;
+    const pivot = Math.min(0.85, base * 2);
+
+    if (raw <= pivot) {
+        return raw;
     }
-    return 2 * Math.pow(2, Math.log10(safeLuck / threshold));
+
+    const headroom = 1 - pivot;
+    const excess = raw - pivot;
+    return pivot + headroom * (excess / (headroom + excess));
 }
 
 function getBaseChanceFromTable(
@@ -136,10 +159,9 @@ function getBaseChanceFromTable(
 }
 
 /**
- * Computes enemy item drop chance in `[0.01, 0.98]` using the shared
- * decade-doubling Luck scale (`2x` weak at 10 Luck / `4x` at 100 Luck,
- * `2x` basic at 100 Luck, `2x` next rank at 1000 Luck, etc.).
- * Higher item ranks are harder to drop; enemy difficulty and depth scale odds.
+ * Computes enemy item drop chance in `(0, 1)` using the unified Luck curve
+ * (`2x` weak at 10 Luck, `2x` basic at 100 Luck, `2x` quality at 1000 Luck, etc.)
+ * with asymptotic diminishing returns past the first doubling so it never hits 100%.
  */
 export function computeLuckDropSurvivalChance(luck = 0, options = {}) {
     const opts =
@@ -153,16 +175,12 @@ export function computeLuckDropSurvivalChance(luck = 0, options = {}) {
             depth,
             enemyDifficulty,
         });
-    const multiplier = computeDecadeDoublingLuckMultiplier(
-        luck,
-        getItemRankDoubleAtLuck(tier),
-    );
-    return Math.min(0.98, Math.max(0.01, base * multiplier));
+    return applyLuckProbabilityCurve(base, luck, getItemRankDoubleAtLuck(tier));
 }
 
 /**
- * Computes enemy item spawn chance on generation in `[0.01, 0.98]`, using
- * an independent spawn base probability table and the shared decade-doubling Luck scale.
+ * Computes enemy item spawn chance on generation in `(0, 1)`, using an
+ * independent base probability table and the shared asymptotic Luck curve.
  */
 export function computeLuckLootSpawnChance(luck = 0, options = {}) {
     const opts = options ?? {};
@@ -175,11 +193,7 @@ export function computeLuckLootSpawnChance(luck = 0, options = {}) {
             depth,
             enemyDifficulty,
         });
-    const multiplier = computeDecadeDoublingLuckMultiplier(
-        luck,
-        getItemRankDoubleAtLuck(tier),
-    );
-    return Math.min(0.98, Math.max(0.01, base * multiplier));
+    return applyLuckProbabilityCurve(base, luck, getItemRankDoubleAtLuck(tier));
 }
 
 /**
@@ -364,9 +378,7 @@ export function getRegenStepSuccessChance(
     const difficultyMultiplier = Math.pow(0.99, ranksPastUnlock / 5);
     const chanceWithCon = 1 - (1 - baseSuccess) * difficultyMultiplier;
 
-    const luckMultiplier = computeRegenLuckMultiplier(luck);
-
-    return Math.min(0.99, Math.max(0, chanceWithCon * luckMultiplier));
+    return applyLuckProbabilityCurve(chanceWithCon, luck, 1000);
 }
 
 /**

@@ -634,9 +634,14 @@ test("GameSession fully heals on level up, supports multi-item instant pickup, a
     assert.equal(session.getRenderSnapshot().groundItemsHere.length, 0);
     assert.equal(session.simulationClock.worldTime, timeBefore);
 
-    // Out-of-combat CON regen kicks in at 500+ ticks when injured.
+    // Out-of-combat CON regen waits 1000 ticks before starting (does not fire at 600 ticks).
     health.current = 5;
     for (let i = 0; i < 6; i++) {
+        session.waitTurn();
+    }
+    assert.equal(health.current, 5);
+
+    for (let i = 0; i < 5; i++) {
         session.waitTurn();
     }
     assert.ok(health.current > 5);

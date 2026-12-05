@@ -1,9 +1,82 @@
 import { EQUIPMENT_SLOT_MAP } from "../items/equipmentSlots.js";
 import { formatItemSummary } from "../items/itemDefinitions.js";
 
+function computeEffectiveSlotStatMap(item, slotId) {
+    const stats = Object.create(null);
+    if (!item) return stats;
+
+    // Off-hand weapons attack on every 2nd turn rather than passively boosting stats;
+    // shields apply 2x additive modifiers in Main Hand and 1x in Off Hand.
+    if (slotId === "offHand" && item.handCategory === "weapon") {
+        return stats;
+    }
+
+    const scale =
+        slotId === "mainHand" && item.handCategory === "shield" ? 2 : 1;
+
+    for (const mod of item.modifiers ?? []) {
+        if (mod.mode !== "add") continue;
+        stats[mod.stat] = (stats[mod.stat] ?? 0) + mod.value * scale;
+    }
+
+    return stats;
+}
+
+function buildHandComparisonLines(candidate, current, slotId) {
+    const lines = [];
+
+    if (candidate?.damageDice || current?.damageDice) {
+        const formatDice = (d) => {
+            if (!d) return "Unarmed";
+            const bonus =
+                d.bonus > 0 ? `+${d.bonus}` : d.bonus < 0 ? `${d.bonus}` : "";
+            return `${d.count}d${d.sides}${bonus}`;
+        };
+        const candRole =
+            candidate?.handCategory === "weapon" && slotId === "offHand"
+                ? `${formatDice(candidate.damageDice)} (every 2nd turn)`
+                : formatDice(candidate?.damageDice);
+        const curRole =
+            current?.handCategory === "weapon" && slotId === "offHand"
+                ? `${formatDice(current.damageDice)} (every 2nd turn)`
+                : formatDice(current?.damageDice);
+        lines.push(`Attack: ${candRole} vs ${curRole}`);
+    }
+
+    const candStats = computeEffectiveSlotStatMap(candidate, slotId);
+    const curStats = computeEffectiveSlotStatMap(current, slotId);
+    const statKeys = new Set([
+        ...Object.keys(candStats),
+        ...Object.keys(curStats),
+    ]);
+
+    for (const stat of statKeys) {
+        const nextVal = candStats[stat] ?? 0;
+        const prevVal = curStats[stat] ?? 0;
+        const diff = Math.round((nextVal - prevVal) * 100) / 100;
+        if (diff === 0 && nextVal === 0) continue;
+        const sign = diff > 0 ? "+" : "";
+        const label = stat
+            .replace(/([A-Z])/g, " $1")
+            .replace(/^./, (c) => c.toUpperCase());
+        lines.push(`${label}: ${nextVal} vs ${prevVal} (${sign}${diff})`);
+    }
+
+    const wtDiff =
+        Math.round(((candidate?.weight ?? 0) - (current?.weight ?? 0)) * 10) /
+        10;
+    const wtSign = wtDiff > 0 ? "+" : "";
+    lines.push(
+        `Weight: ${candidate?.weight ?? 0} vs ${current?.weight ?? 0} (${wtSign}${wtDiff})`,
+    );
+
+    return lines;
+}
+
 /**
  * Renders the Inventory overlay allowing players to inspect items, view
- * bonuses/detriments and weight, equip gear, or drop items to the floor.
+ * bonuses/detriments and weight, equip gear (with auto-hand selection and
+ * both-hands comparison modal), or drop items to the floor.
  */
 export class InventoryPanel {
     constructor({
@@ -11,6 +84,7 @@ export class InventoryPanel {
         weightElement = null,
         listElement,
         detailElement = null,
+        handChoiceElement = null,
         translator = null,
         onEquip = null,
         onDrop = null,
@@ -25,11 +99,13 @@ export class InventoryPanel {
         this.weightElement = weightElement;
         this.listElement = listElement;
         this.detailElement = detailElement;
+        this.handChoiceElement = handChoiceElement;
         this.translator = translator;
         this.onEquip = onEquip;
         this.onDrop = onDrop;
 
         this.selectedInstanceId = null;
+        this.pendingHandChoiceItem = null;
         this.isOpen = false;
     }
 
@@ -38,6 +114,7 @@ export class InventoryPanel {
     }
 
     open(snapshot) {
+        this.pendingHandChoiceItem = null;
         this.render(snapshot);
         this.panel.hidden = false;
         this.panel.setAttribute("aria-hidden", "false");
@@ -45,9 +122,134 @@ export class InventoryPanel {
     }
 
     close() {
+        this.closeHandChoice();
         this.panel.hidden = true;
         this.panel.setAttribute("aria-hidden", "true");
         this.isOpen = false;
+    }
+
+    hasOpenHandChoice() {
+        return Boolean(this.pendingHandChoiceItem);
+    }
+
+    closeHandChoice() {
+        this.pendingHandChoiceItem = null;
+        if (this.handChoiceElement) {
+            this.handChoiceElement.hidden = true;
+            this.handChoiceElement.replaceChildren?.();
+        }
+    }
+
+    handleEquipClick(item, snapshot) {
+        if (item.slotType !== "hand") {
+            const updated = this.onEquip?.(item.instanceId, null);
+            if (updated) this.render(updated);
+            return;
+        }
+
+        const equipment = snapshot?.equipment ?? [];
+        const mainItem = equipment.find((s) => s.id === "mainHand")?.item ?? null;
+        const offItem = equipment.find((s) => s.id === "offHand")?.item ?? null;
+
+        if (!mainItem) {
+            const updated = this.onEquip?.(item.instanceId, "mainHand");
+            if (updated) this.render(updated);
+            return;
+        }
+
+        if (!offItem) {
+            const updated = this.onEquip?.(item.instanceId, "offHand");
+            if (updated) this.render(updated);
+            return;
+        }
+
+        // Both hands are occupied: prompt user to pick Main Hand vs Off Hand with comparison.
+        this.pendingHandChoiceItem = item;
+        this.renderHandChoice(item, mainItem, offItem);
+    }
+
+    renderHandChoice(candidate, mainItem, offItem) {
+        const container = this.handChoiceElement ?? this.detailElement;
+        if (!container) return;
+
+        container.replaceChildren();
+        container.hidden = false;
+
+        const heading = document.createElement("div");
+        heading.className = "attribute-name";
+        heading.textContent = this.t(
+            "ui.chooseHandTitle",
+            `Choose Hand for [${candidate.glyph}] ${candidate.name}`,
+            { name: candidate.name, glyph: candidate.glyph },
+        );
+
+        const candSummary = document.createElement("div");
+        candSummary.className = "attribute-desc";
+        candSummary.textContent = `${formatItemSummary(candidate) || this.t("ui.itemNoEffects", "No passive stat modifiers.")} · ${candidate.weight ?? 0} wt`;
+
+        const grid = document.createElement("div");
+        grid.className = "hand-choice-grid";
+
+        for (const [slotId, label, current] of [
+            ["mainHand", this.t("ui.mainHandLabel", "Main Hand"), mainItem],
+            ["offHand", this.t("ui.offHandLabel", "Off Hand"), offItem],
+        ]) {
+            const card = document.createElement("div");
+            card.className = "hand-choice-card";
+
+            const cardTitle = document.createElement("div");
+            cardTitle.className = "attribute-name";
+            cardTitle.textContent = `${label}: [${current.glyph}] ${current.name}`;
+
+            const curSummary = document.createElement("div");
+            curSummary.className = "attribute-desc";
+            curSummary.textContent =
+                formatItemSummary(current) ||
+                this.t("ui.itemNoEffects", "No passive stat modifiers.");
+
+            card.append(cardTitle, curSummary);
+
+            for (const line of buildHandComparisonLines(
+                candidate,
+                current,
+                slotId,
+            )) {
+                const cmpEl = document.createElement("div");
+                cmpEl.className = "attribute-desc";
+                cmpEl.textContent = line;
+                card.appendChild(cmpEl);
+            }
+
+            const replaceBtn = document.createElement("button");
+            replaceBtn.type = "button";
+            replaceBtn.className = "menu-secondary-btn is-compact is-equip";
+            replaceBtn.textContent = this.t(
+                "ui.equipSlotBtn",
+                `Equip ${label}`,
+                { slot: label },
+            );
+            replaceBtn.addEventListener("click", () => {
+                this.pendingHandChoiceItem = null;
+                if (this.handChoiceElement) {
+                    this.handChoiceElement.hidden = true;
+                }
+                const updated = this.onEquip?.(candidate.instanceId, slotId);
+                if (updated) this.render(updated);
+            });
+
+            card.appendChild(replaceBtn);
+            grid.appendChild(card);
+        }
+
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "menu-secondary-btn is-compact";
+        cancelBtn.textContent = this.t("ui.cancel", "Cancel");
+        cancelBtn.addEventListener("click", () => {
+            this.closeHandChoice();
+        });
+
+        container.append(heading, candSummary, grid, cancelBtn);
     }
 
     render(snapshot) {
@@ -129,8 +331,7 @@ export class InventoryPanel {
             equipBtn.className = "menu-secondary-btn is-compact is-equip";
             equipBtn.textContent = this.t("ui.equip", "Equip");
             equipBtn.addEventListener("click", () => {
-                const updated = this.onEquip?.(item.instanceId);
-                if (updated) this.render(updated);
+                this.handleEquipClick(item, snapshot);
             });
 
             const dropBtn = document.createElement("button");

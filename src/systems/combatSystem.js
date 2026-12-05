@@ -245,16 +245,45 @@ export class CombatSystem {
         }
 
         attacker.meleeAttackCount = (attacker.meleeAttackCount ?? 0) + 1;
+        const equipment = attacker.getComponent(EquipmentComponent);
+        const mainHandItem = equipment?.getItemInSlot("mainHand") ?? null;
+        const offHandItem = equipment?.getItemInSlot("offHand") ?? null;
+
+        const hasMainWeapon =
+            mainHandItem?.handCategory === "weapon" &&
+            Boolean(mainHandItem.damageDice);
+        const hasOffWeapon =
+            offHandItem?.handCategory === "weapon" &&
+            Boolean(offHandItem.damageDice);
+        const isOffhandTurn = attacker.meleeAttackCount % 2 === 0;
+
+        const offToHitMod = hasOffWeapon
+            ? (offHandItem.modifiers ?? [])
+                  .filter((m) => m.stat === "toHit" && m.mode === "add")
+                  .reduce((s, m) => s + m.value, 0)
+            : 0;
+
+        // Unarmed cannot attack alongside a weapon: if only Off Hand holds a weapon,
+        // odd turns swing unarmed and even turns swing solely with the Off Hand weapon.
+        if (!hasMainWeapon && hasOffWeapon && isOffhandTurn) {
+            const offhandOnly = this.resolveSingleStrike(attacker, target, {
+                overrideDice: offHandItem.damageDice,
+                toHitOffset: offToHitMod,
+            });
+            return {
+                ...offhandOnly,
+                offhandStrike: null,
+                attackSource: "offhand",
+            };
+        }
+
         const primary = this.resolveSingleStrike(attacker, target);
 
-        // Off-hand weapons make an extra strike together with the main strike every 2nd turn.
-        const offHandItem = attacker
-            .getComponent(EquipmentComponent)
-            ?.getItemInSlot("offHand");
+        // Dual-wielding fires an extra off-hand strike every 2nd turn only alongside a main-hand weapon.
         const canOffhandStrike =
-            offHandItem?.handCategory === "weapon" &&
-            offHandItem.damageDice &&
-            attacker.meleeAttackCount % 2 === 0 &&
+            hasMainWeapon &&
+            hasOffWeapon &&
+            isOffhandTurn &&
             !primary.targetDefeated &&
             target.active &&
             targetHealth.isAlive;
@@ -263,20 +292,11 @@ export class CombatSystem {
             return {
                 ...primary,
                 offhandStrike: null,
+                attackSource: hasMainWeapon ? "mainHand" : "unarmed",
             };
         }
 
-        // Compute offhand weapon's own To-Hit offset (subtract main hand To-Hit mod if any, add offhand mod).
-        const mainHandItem = attacker
-            .getComponent(EquipmentComponent)
-            ?.getItemInSlot("mainHand");
-        const mainToHitMod =
-            mainHandItem?.handCategory === "weapon"
-                ? (mainHandItem.modifiers ?? [])
-                      .filter((m) => m.stat === "toHit" && m.mode === "add")
-                      .reduce((s, m) => s + m.value, 0)
-                : 0;
-        const offToHitMod = (offHandItem.modifiers ?? [])
+        const mainToHitMod = (mainHandItem.modifiers ?? [])
             .filter((m) => m.stat === "toHit" && m.mode === "add")
             .reduce((s, m) => s + m.value, 0);
 

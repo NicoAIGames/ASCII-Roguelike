@@ -756,8 +756,41 @@ body {
     gap: 4px;
 }
 
-.inventory-detail-card[hidden] {
+.inventory-detail-card[hidden],
+.hand-choice-panel[hidden] {
     display: none;
+}
+
+.hand-choice-panel {
+    padding: 12px;
+    border: 1px solid #ffd166;
+    border-radius: 4px;
+    background: rgba(24, 22, 16, 0.96);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.hand-choice-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+@media (max-width: 600px) {
+    .hand-choice-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.hand-choice-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px;
+    border: 1px solid #444;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.04);
 }
 
 /* Mobile log positioning: clear of D-pad and bottom-right Menu button. */

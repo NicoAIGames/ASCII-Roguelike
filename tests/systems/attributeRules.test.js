@@ -156,16 +156,20 @@ test("Out-of-combat Constitution regen heals 0 at CON 0, 1 at CON 1, compounds 1
     const step1AtCon12 = getRegenStepSuccessChance(1, 12, 0);
     assert.ok(Math.abs(step1AtCon12 - (1 - 0.75 * 0.99 * 0.99)) < 1e-9);
 
-    // Luck doubles every decade from 1000 onward: 2x at 1000, 4x at 10000, 8x at 100000.
+    // Single smooth Luck function before and after threshold: 1x at 0, exact 2x at 1000, diminishing returns toward 100% (never 100%).
     assert.ok(Math.abs(computeRegenLuckMultiplier(0) - 1) < 1e-9);
     assert.ok(Math.abs(computeRegenLuckMultiplier(1000) - 2) < 1e-9);
-    assert.ok(Math.abs(computeRegenLuckMultiplier(10000) - 4) < 1e-9);
-    assert.ok(Math.abs(computeRegenLuckMultiplier(100000) - 8) < 1e-9);
-    assert.ok(Math.abs(computeRegenLuckMultiplier(1000000) - 16) < 1e-9);
+    assert.ok(computeRegenLuckMultiplier(10000) > 3.8 && computeRegenLuckMultiplier(10000) < 4);
+    assert.ok(computeRegenLuckMultiplier(100000) > 7.5 && computeRegenLuckMultiplier(100000) < 8);
 
-    assert.ok(Math.abs(getRegenStepSuccessChance(1, 2, 1000) - 0.5) < 1e-9);
-    assert.ok(Math.abs(getRegenStepSuccessChance(2, 3, 10000) - 0.5) < 1e-9);
-    assert.ok(Math.abs(getRegenStepSuccessChance(3, 4, 100000) - 0.5) < 1e-9);
+    const p1000 = getRegenStepSuccessChance(1, 2, 1000);
+    const p10000 = getRegenStepSuccessChance(1, 2, 10000);
+    const p100000 = getRegenStepSuccessChance(1, 2, 100000);
+    const pExtreme = getRegenStepSuccessChance(1, 2, 100000000);
+    assert.ok(Math.abs(p1000 - 0.5) < 1e-9);
+    assert.ok(p10000 > 0.7 && p10000 < 0.8);
+    assert.ok(p100000 > 0.84 && p100000 < 0.9);
+    assert.ok(pExtreme > 0.95 && pExtreme < 1);
 
     // Sequential stopping: roll=0.10 passes step 1 (0.25+) and step 2 (0.125+), fails step 3 (~0.0625) -> 3 HP.
     const healed = rollOutOfCombatRegen({
@@ -176,34 +180,38 @@ test("Out-of-combat Constitution regen heals 0 at CON 0, 1 at CON 1, compounds 1
     assert.equal(healed, 3);
 });
 
-test("Shared decade-doubling Luck scale governs drop chances and distinct spawn chances across item ranks", () => {
+test("Shared asymptotic Luck scale governs drop chances and distinct spawn chances across item ranks", () => {
     assert.equal(getItemRankDoubleAtLuck("weak"), 10);
     assert.equal(getItemRankDoubleAtLuck("basic"), 100);
     assert.equal(getItemRankDoubleAtLuck("quality"), 1000);
     assert.equal(getItemRankDoubleAtLuck(3), 10000);
 
-    // Weak rank: 2x at 10 Luck, ~4x (pretty much every time) at 100 Luck.
+    // Weak rank: 2x at 10 Luck (~60%), ~85-90% (almost every time) at 100 Luck, strictly < 1.0 even at 1M Luck.
     const weakDrop0 = computeLuckDropSurvivalChance(0, { tier: "weak" });
     const weakDrop10 = computeLuckDropSurvivalChance(10, { tier: "weak" });
     const weakDrop100 = computeLuckDropSurvivalChance(100, { tier: "weak" });
+    const weakDropExtreme = computeLuckDropSurvivalChance(1000000, { tier: "weak" });
     assert.ok(Math.abs(weakDrop10 - weakDrop0 * 2) < 1e-9);
-    assert.ok(weakDrop100 >= 0.98);
+    assert.ok(weakDrop100 > 0.82 && weakDrop100 < 0.92);
+    assert.ok(weakDropExtreme > weakDrop100 && weakDropExtreme < 1);
 
-    // Basic rank: 2x at 100 Luck, 4x at 1000 Luck.
+    // Basic rank: exact 2x at 100 Luck (0.15 -> 0.30), strong diminishing gains at 1000 & 10000, strictly < 1.0.
     const basicDrop0 = computeLuckDropSurvivalChance(0, { tier: "basic" });
     const basicDrop100 = computeLuckDropSurvivalChance(100, { tier: "basic" });
     const basicDrop1000 = computeLuckDropSurvivalChance(1000, { tier: "basic" });
+    const basicDrop10000 = computeLuckDropSurvivalChance(10000, { tier: "basic" });
     assert.ok(Math.abs(basicDrop100 - basicDrop0 * 2) < 1e-9);
-    assert.ok(Math.abs(basicDrop1000 - basicDrop0 * 4) < 1e-9);
+    assert.ok(basicDrop1000 > 0.45 && basicDrop1000 < 0.6);
+    assert.ok(basicDrop10000 > basicDrop1000 && basicDrop10000 < 1);
 
-    // Quality (next) rank: 2x at 1000 Luck, 4x at 10000 Luck, 8x at 100000 Luck.
+    // Quality (next) rank: exact 2x at 1000 Luck (0.06 -> 0.12), asymptotic gains at 10k & 100k, strictly < 1.0.
     const qualDrop0 = computeLuckDropSurvivalChance(0, { tier: "quality" });
     const qualDrop1000 = computeLuckDropSurvivalChance(1000, { tier: "quality" });
     const qualDrop10000 = computeLuckDropSurvivalChance(10000, { tier: "quality" });
     const qualDrop100000 = computeLuckDropSurvivalChance(100000, { tier: "quality" });
     assert.ok(Math.abs(qualDrop1000 - qualDrop0 * 2) < 1e-9);
-    assert.ok(Math.abs(qualDrop10000 - qualDrop0 * 4) < 1e-9);
-    assert.ok(Math.abs(qualDrop100000 - qualDrop0 * 8) < 1e-9);
+    assert.ok(qualDrop10000 > qualDrop1000 && qualDrop10000 < qualDrop0 * 4);
+    assert.ok(qualDrop100000 > qualDrop10000 && qualDrop100000 < 1);
 
     // Higher ranks are harder to drop at baseline; deeper floors & tougher enemies scale odds up.
     assert.ok(weakDrop0 > basicDrop0 && basicDrop0 > qualDrop0);
@@ -212,7 +220,7 @@ test("Shared decade-doubling Luck scale governs drop chances and distinct spawn 
             qualDrop0,
     );
 
-    // Spawn chances differ from drop chances at baseline but follow the same decade-doubling Luck scale.
+    // Spawn chances differ from drop chances at baseline but follow the exact same asymptotic Luck scale.
     const basicSpawn0 = computeLuckLootSpawnChance(0, { tier: "basic" });
     const basicSpawn100 = computeLuckLootSpawnChance(100, { tier: "basic" });
     assert.notEqual(basicSpawn0, basicDrop0);

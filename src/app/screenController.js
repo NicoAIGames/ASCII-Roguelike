@@ -141,9 +141,10 @@ export class ScreenController {
                       weightElement: elements.inventoryWeight,
                       listElement: elements.inventoryList,
                       detailElement: elements.inventoryDetail,
+                      handChoiceElement: elements.inventoryHandChoice,
                       translator,
-                      onEquip: (instanceId) => {
-                          if (!this.session?.equipPlayerItem(instanceId)) {
+                      onEquip: (instanceId, slotId = null) => {
+                          if (!this.session?.equipPlayerItem(instanceId, slotId)) {
                               return null;
                           }
                           this.onRender?.();
@@ -318,6 +319,17 @@ export class ScreenController {
                 onPickup: () => {
                     this.triggerPickup();
                 },
+                canHoldRepeat: () =>
+                    this.isGameplayScreen() &&
+                    Boolean(this.session) &&
+                    !this.pendingDoorAction &&
+                    !this.isDoorPopupOpen() &&
+                    !this.session.hasVisibleEnemies() &&
+                    !this.waveController?.activeWave?.slowActive,
+                canStepHoldRepeat: () =>
+                    !this.waveController ||
+                    (!this.waveController.isBusy() &&
+                        this.waveController.canAcceptNewTurn()),
             });
         }
 
@@ -409,6 +421,7 @@ export class ScreenController {
             closeInventoryButton,
             equipmentButton,
             closeEquipmentButton,
+            closePickupButton,
             levelUpButton,
             closeLevelUpButton,
             mobileLevelUpButton,
@@ -774,6 +787,14 @@ export class ScreenController {
         }
 
         if (
+            this.currentScreen === GAME_SCREENS.INVENTORY &&
+            this.inventoryPanel?.hasOpenHandChoice?.()
+        ) {
+            this.inventoryPanel.closeHandChoice();
+            return;
+        }
+
+        if (
             this.currentScreen === GAME_SCREENS.ACTION_LOG ||
             this.currentScreen === GAME_SCREENS.MOBILE_MENU ||
             this.currentScreen === GAME_SCREENS.LEVEL_UP ||
@@ -850,12 +871,20 @@ export class ScreenController {
         this.pendingCollisionDoor = { dx, dy };
         this.elements.doorCollisionPopup.hidden = false;
         this.elements.doorPopupOpenButton.focus();
+        this.refreshMobileControls();
     }
 
     /** Closes the closed-door collision dialog and clears its target offset. */
     closeDoorCollisionPopup() {
         this.pendingCollisionDoor = null;
         this.elements.doorCollisionPopup.hidden = true;
+        this.refreshMobileControls();
+    }
+
+    /** Refreshes mobile context buttons using the active session state, if any. */
+    refreshMobileControls() {
+        if (!this.session) return;
+        this.updateMobileControls(this.session.getAvailableContextActions());
     }
 
     /** Dispatches the selected `"open"` or `"kick"` action for the pending door collision. */
@@ -878,8 +907,35 @@ export class ScreenController {
         }
     }
 
-    /** Begins directional targeting for `"open_door"` or `"close_door"`. */
+    /**
+     * Begins directional targeting for `"open_door"` or `"close_door"`, OR
+     * executes immediately when exactly one matching door is adjacent.
+     */
     startDoorDirectionSelection(actionId) {
+        this.closeDoorCollisionPopup();
+
+        if (this.session) {
+            const context = this.session.getAvailableContextActions();
+            const directions =
+                actionId === "open_door"
+                    ? context.openDoorDirections
+                    : context.closeDoorDirections;
+
+            if (directions?.length === 1) {
+                this.clearPendingDoorAction();
+                const [{ dx, dy }] = directions;
+                if (this.waveController) {
+                    this.waveController.runAction(() =>
+                        this.session.prepareDoorAction(actionId, dx, dy),
+                    );
+                } else {
+                    this.session.executeDoorAction(actionId, dx, dy);
+                    this.onRender?.();
+                }
+                return;
+            }
+        }
+
         this.pendingDoorAction = actionId;
         if (!this.viewportProfile.isMobile) {
             this.doorDirectionSelector.open(actionId);
@@ -937,6 +993,7 @@ export class ScreenController {
 
         this.mobileControls.update({
             ...contextActions,
+            doorPopupOpen: this.isDoorPopupOpen(),
             pendingDoorAction: this.pendingDoorAction,
         });
     }
@@ -1043,9 +1100,6 @@ export class ScreenController {
                     "ui.groundMultiple",
                     {
                         count: groundItemsHere.length,
-                        names: groundItemsHere
-                            .map((item) => item.name)
-                            .join(", "),
                     },
                 );
             }

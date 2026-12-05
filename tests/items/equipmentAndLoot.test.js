@@ -246,4 +246,36 @@ test("Dual-mode hands: shields double in mainHand, stack with 2 shields while ke
     const secondAttack = combatSystem.attack(fighter.id, dummy.id);
     assert.equal(secondAttack.hit, true);
     assert.ok(secondAttack.offhandStrike?.hit);
+
+    // Off-hand weapon WITHOUT a main-hand weapon: turn 1 swings ONLY unarmed, turn 2 swings ONLY offHand weapon.
+    const loneFighter = entityManager.createEntity("OffhandOnly");
+    loneFighter.addComponent(new PositionComponent(1, 2, 0));
+    loneFighter.addComponent(
+        new AttributeComponent({ strength: 1, toughness: 1, dexterity: 1 }),
+    );
+    loneFighter.addComponent(new StatModifierComponent());
+    loneFighter.addComponent(
+        new CombatStatsComponent({ damageDice: { count: 1, sides: 4, bonus: 0 } }),
+    );
+    loneFighter.addComponent(new HealthComponent(30, 30));
+    loneFighter.addComponent(new InventoryComponent());
+    loneFighter.addComponent(new EquipmentComponent());
+    spatialIndex.addEntity(loneFighter);
+
+    const loneInv = loneFighter.getComponent(InventoryComponent);
+    const loneShiv = createItemInstance("goblin_shiv");
+    loneInv.addItem(loneShiv);
+    equipmentSystem.equipFromInventory(
+        loneFighter,
+        loneShiv.instanceId,
+        "offHand",
+    );
+
+    const turn1 = combatSystem.attack(loneFighter.id, dummy.id);
+    assert.equal(turn1.attackSource, "unarmed");
+    assert.equal(turn1.offhandStrike, null);
+
+    const turn2 = combatSystem.attack(loneFighter.id, dummy.id);
+    assert.equal(turn2.attackSource, "offhand");
+    assert.equal(turn2.offhandStrike, null);
 });
