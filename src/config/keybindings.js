@@ -53,6 +53,7 @@ export const DEFAULT_KEYBINDINGS = Object.freeze({
     ui: Object.freeze({
         open_settings: Object.freeze(["F1"]),
         open_action_log: Object.freeze(["L"]),
+        open_level_up: Object.freeze(["u", "U"]),
         close_menu: Object.freeze(["Escape"]),
         cancel: Object.freeze(["Escape"]),
     }),

@@ -7,6 +7,17 @@ export const EN_MESSAGES = Object.freeze({
     "ui.dungeonDefaultName": "Dungeon",
     "ui.dungeonLevel": "Level {level}",
     "ui.hp": "HP",
+    "ui.level": "Lv {level}",
+    "ui.xpDisplay": "XP {xp} / {xpToNext}",
+    "ui.levelUp": "Level Up",
+    "ui.levelUpBadge": "Level Up ({count})",
+    "ui.levelUpTitle": "Character Progression",
+    "ui.attributePointsLabel": "Attribute Points: {count}",
+    "ui.skillPointsLabel": "Skill Points: {count}",
+    "ui.skillsSectionTitle": "Skills",
+    "ui.skillsUnlockedHint": "Unlocks every 5 levels (next at Level {level}).",
+    "ui.buySkill": "Learn",
+    "ui.learnedSkill": "Learned",
     "ui.settings": "Settings",
     "ui.actionLog": "Action Log",
     "ui.back": "Back",
@@ -79,6 +90,29 @@ export const EN_MESSAGES = Object.freeze({
     "attr.willpowerDesc": "Mental, CC & instant-death resist",
     "attr.charisma": "Charisma",
     "attr.charismaDesc": "NPC & social interactions",
+    "attr.luck": "Luck",
+    "attr.luckDesc": "Logarithmic enemy gear quality & drop survival",
+    "ui.previewLuck": "Loot Drop Bonus",
+
+    "skill.ironSkin": "Iron Skin",
+    "skill.ironSkinDesc":
+        "Allows armor mitigation to reduce incoming hits to 0 damage (effect coming soon).",
+    "skill.heavyBlows": "Heavy Blows",
+    "skill.heavyBlowsDesc":
+        "Boosts melee damage scaling with Strength (effect coming soon).",
+    "skill.fleetStep": "Fleet Step",
+    "skill.fleetStepDesc":
+        "Improves evasion and movement speed in combat (effect coming soon).",
+    "skill.treasureHunter": "Treasure Hunter",
+    "skill.treasureHunterDesc":
+        "Further increases enemy loot retention and item rarity (effect coming soon).",
+
+    "log.gainedXp": "Gained {xp} XP.",
+    "log.levelUp": "You reached level {level}! (+1 Attribute Point)",
+    "log.levelUpWithSkill":
+        "You reached level {level}! (+1 Attribute Point, +1 Skill Point)",
+    "log.attributeRaised": "Raised {attribute} to {value}.",
+    "log.skillLearned": "Learned {skill} (effect coming soon).",
 
     "ui.startNewRun": "Start New Run",
     "ui.runSummaryTitle": "You Have Fallen",

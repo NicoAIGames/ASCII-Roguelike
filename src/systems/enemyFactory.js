@@ -76,7 +76,10 @@ export class EnemyFactory {
                 flatArmor: definition.flatArmor ?? 0,
                 percentArmor: definition.percentArmor ?? 0,
             }),
-            new EnemyComponent(definition.id),
+            new EnemyComponent(definition.id, {
+                xpReward: definition.xpReward ?? 0,
+                isHumanoid: Boolean(definition.isHumanoid),
+            }),
         ];
 
         const entity = this.entityManager.createEntity(definition.name);

@@ -12,17 +12,25 @@ import {
     getCharacterCreationPointCost,
     getTotalCharacterCreationCost,
     getLevelUpAttributeCost,
+    getXpRequiredForNextLevel,
+    computeLuckDropSurvivalChance,
+    computeLuckLootQualityBonus,
     computeDerivedAttributeStats,
     computeHitChance,
     resolveMitigatedDamage,
 } from "../../src/systems/attributeRules.js";
 
-test("AttributeComponent stores all 7 uncapped attributes cleanly", () => {
-    const attrs = new AttributeComponent({ strength: 1000, charisma: 2 });
-    assert.equal(ATTRIBUTE_IDS.length, 7);
+test("AttributeComponent stores all 8 uncapped attributes cleanly", () => {
+    const attrs = new AttributeComponent({
+        strength: 1000,
+        charisma: 2,
+        luck: 5,
+    });
+    assert.equal(ATTRIBUTE_IDS.length, 8);
     assert.equal(attrs.getAttribute("strength"), 1000);
     assert.equal(attrs.getAttribute("constitution"), 0);
     assert.equal(attrs.getAttribute("charisma"), 2);
+    assert.equal(attrs.getAttribute("luck"), 5);
 
     attrs.setAttribute("intelligence", 42);
     assert.equal(attrs.getAttribute("intelligence"), 42);
@@ -31,7 +39,7 @@ test("AttributeComponent stores all 7 uncapped attributes cleanly", () => {
 });
 
 test("Point-buy costs escalate in Character Creation while level-ups stay 1:1 and skill cadence is 5", () => {
-    assert.equal(STARTING_FREE_ATTRIBUTE_POINTS, 7);
+    assert.equal(STARTING_FREE_ATTRIBUTE_POINTS, ATTRIBUTE_IDS.length);
     assert.equal(LEVEL_UP_ATTRIBUTE_POINTS, 1);
     assert.equal(LEVEL_UP_SKILL_INTERVAL, 5);
     assert.equal(getLevelUpAttributeCost(), 1);
@@ -41,7 +49,17 @@ test("Point-buy costs escalate in Character Creation while level-ups stay 1:1 an
     assert.equal(getCharacterCreationPointCost(2), 2);
     assert.equal(getCharacterCreationPointCost(3), 2);
     assert.equal(getTotalCharacterCreationCost(4), 6);
-    assert.equal(getTotalCharacterCreationCost(1) * 7, 7);
+    assert.equal(
+        getTotalCharacterCreationCost(1) * ATTRIBUTE_IDS.length,
+        STARTING_FREE_ATTRIBUTE_POINTS,
+    );
+
+    assert.ok(getXpRequiredForNextLevel(5) > getXpRequiredForNextLevel(1));
+    assert.ok(
+        computeLuckDropSurvivalChance(100) > computeLuckDropSurvivalChance(1),
+    );
+    assert.ok(computeLuckDropSurvivalChance(10000) <= 0.96);
+    assert.ok(computeLuckLootQualityBonus(50) > computeLuckLootQualityBonus(5));
 });
 
 test("Derived attribute rules handle low, CON-10 regen, and rank-1000 values safely", () => {

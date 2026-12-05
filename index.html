@@ -43,21 +43,40 @@
                             <span id="dungeon-level">Level 1</span>
                         </div>
 
-                        <div id="health-display">
-                            <span id="health-label" data-i18n="ui.hp">HP</span>
+                        <div id="hud-bars-row">
+                            <div id="health-display">
+                                <span id="health-label" data-i18n="ui.hp">HP</span>
 
-                            <div
-                                id="health-bar"
-                                role="progressbar"
-                                aria-label="Player health"
-                                aria-valuemin="0"
-                                aria-valuemax="20"
-                                aria-valuenow="20"
-                            >
-                                <div id="health-bar-fill"></div>
+                                <div
+                                    id="health-bar"
+                                    role="progressbar"
+                                    aria-label="Player health"
+                                    aria-valuemin="0"
+                                    aria-valuemax="20"
+                                    aria-valuenow="20"
+                                >
+                                    <div id="health-bar-fill"></div>
+                                </div>
+
+                                <span id="health-numbers">20 / 20</span>
                             </div>
 
-                            <span id="health-numbers">20 / 20</span>
+                            <div id="xp-display">
+                                <span id="player-level">Lv 1</span>
+
+                                <div
+                                    id="xp-bar"
+                                    role="progressbar"
+                                    aria-label="Experience progress"
+                                    aria-valuemin="0"
+                                    aria-valuemax="25"
+                                    aria-valuenow="0"
+                                >
+                                    <div id="xp-bar-fill"></div>
+                                </div>
+
+                                <span id="xp-numbers">0 / 25 XP</span>
+                            </div>
                         </div>
                     </header>
 
@@ -75,6 +94,10 @@
                     ></canvas>
 
                     <div id="right-side-controls" class="ui-overlay">
+                        <button id="level-up-button" class="ui-interactive">
+                            <span data-i18n="ui.levelUp">Level Up</span> <span>U</span>
+                        </button>
+
                         <button id="settings-button" class="ui-interactive">
                             <span data-i18n="ui.settings">Settings</span> <span>F1</span>
                         </button>
@@ -136,6 +159,17 @@
                             aria-label="8-way directional pad"
                         ></div>
                     </div>
+
+                    <!-- Mobile quick Level-Up button (appears when attribute/skill points are unspent). -->
+                    <button
+                        id="mobile-level-up-button"
+                        class="ui-overlay ui-interactive"
+                        type="button"
+                        data-i18n="ui.levelUp"
+                        hidden
+                    >
+                        Level Up
+                    </button>
 
                     <!-- Mobile bottom-right single Menu trigger (replaces right-side buttons). -->
                     <button
@@ -450,6 +484,73 @@
 
                                 <div
                                     id="attribute-preview-grid"
+                                    class="attribute-preview-grid"
+                                ></div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- In-run Level-Up / Attributes & Skills overlay. -->
+                    <section
+                        id="level-up-screen"
+                        class="ui-overlay ui-interactive full-screen-menu"
+                        aria-label="Level Up"
+                        aria-hidden="true"
+                        hidden
+                    >
+                        <div class="menu-card menu-card-wide">
+                            <header class="menu-card-header">
+                                <h2 data-i18n="ui.levelUpTitle">
+                                    Character Progression
+                                </h2>
+                                <button
+                                    id="close-level-up"
+                                    class="menu-secondary-btn"
+                                    type="button"
+                                    data-i18n="ui.back"
+                                >
+                                    Back
+                                </button>
+                            </header>
+
+                            <div class="menu-card-body">
+                                <div
+                                    id="level-up-meta"
+                                    class="attribute-points-remaining"
+                                >
+                                    Lv 1 · XP 0 / 25 · Attribute Points: 0
+                                </div>
+
+                                <div
+                                    id="level-up-tabs"
+                                    class="level-up-tabs"
+                                    hidden
+                                >
+                                    <button
+                                        id="level-up-tab-attributes"
+                                        class="menu-secondary-btn is-compact is-active"
+                                        type="button"
+                                        data-i18n="ui.attributes"
+                                    >
+                                        Attributes
+                                    </button>
+                                    <button
+                                        id="level-up-tab-skills"
+                                        class="menu-secondary-btn is-compact"
+                                        type="button"
+                                        data-i18n="ui.skillsSectionTitle"
+                                    >
+                                        Skills
+                                    </button>
+                                </div>
+
+                                <div
+                                    id="level-up-content"
+                                    class="attribute-list"
+                                ></div>
+
+                                <div
+                                    id="level-up-preview-grid"
                                     class="attribute-preview-grid"
                                 ></div>
                             </div>

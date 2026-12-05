@@ -8,6 +8,7 @@ export const ATTRIBUTE_IDS = Object.freeze([
     "intelligence",
     "willpower",
     "charisma",
+    "luck",
 ]);
 
 function validateAttributeValue(value, name) {
@@ -20,7 +21,7 @@ function validateAttributeValue(value, name) {
 
 /**
  * Stores uncapped core character attributes (`strength`, `constitution`,
- * `toughness`, `dexterity`, `intelligence`, `willpower`, `charisma`).
+ * `toughness`, `dexterity`, `intelligence`, `willpower`, `charisma`, `luck`).
  */
 export class AttributeComponent extends Component {
     /**

@@ -261,6 +261,8 @@ export class StatResolver {
             maxMana: Math.max(0, derived.maxMana),
             stealth: derived.stealth,
             socialBonus: derived.socialBonus,
+            dropSurvivalBonus: derived.dropSurvivalBonus,
+            lootQualityBonus: derived.lootQualityBonus,
         };
     }
 

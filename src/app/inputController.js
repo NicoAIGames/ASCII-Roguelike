@@ -96,6 +96,12 @@ export function attachGameInput({
             return;
         }
 
+        if (uiAction === "open_level_up") {
+            event.preventDefault();
+            screenController.openLevelUpScreen();
+            return;
+        }
+
         // When awaiting a door direction, capture directional or cancel keys before normal movement.
         if (screenController.pendingDoorAction) {
             if (uiAction === "cancel") {

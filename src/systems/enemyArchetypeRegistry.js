@@ -126,6 +126,8 @@ function validateDefinition(definition) {
         "evasionBonus",
         "flatArmor",
         "percentArmor",
+        "xpReward",
+        "isHumanoid",
     ]) {
         if (definition[key] !== undefined) {
             validated[key] = definition[key];

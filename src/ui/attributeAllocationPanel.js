@@ -49,6 +49,12 @@ const ATTRIBUTE_META = Object.freeze({
         descKey: "attr.charismaDesc",
         fallbackDesc: "NPC & social interactions",
     },
+    luck: {
+        labelKey: "attr.luck",
+        fallbackLabel: "Luck",
+        descKey: "attr.luckDesc",
+        fallbackDesc: "Logarithmic enemy gear quality & drop survival",
+    },
 });
 
 function createZeroAttributes() {
@@ -298,6 +304,10 @@ export class AttributeAllocationPanel {
             {
                 label: this.t("ui.previewDeathResist", "Death Save"),
                 value: `${Math.round(derived.instantDeathResistance * 100)}%`,
+            },
+            {
+                label: this.t("ui.previewLuck", "Loot Drop Bonus"),
+                value: `+${Math.round(derived.dropSurvivalBonus * 100)}%`,
             },
         ];
 

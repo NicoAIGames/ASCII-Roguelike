@@ -8,11 +8,15 @@ import { EnemyComponent } from "../components/enemyComponent.js";
 import { SpeedComponent } from "../components/speedComponent.js";
 import { ActionPointComponent } from "../components/actionPointComponent.js";
 import { AttributeComponent } from "../components/attributeComponent.js";
+import { ExperienceComponent } from "../components/experienceComponent.js";
 import { StatModifierComponent } from "../components/statModifierComponent.js";
 import { PlayerActionSystem } from "../systems/playerActionSystem.js";
 import { EnemyFactory } from "../systems/enemyFactory.js";
 import { StatResolver } from "../systems/statResolver.js";
-import { DEFAULT_PLAYER_BASE_ATTRIBUTES } from "../systems/attributeRules.js";
+import {
+    DEFAULT_PLAYER_BASE_ATTRIBUTES,
+    PLACEHOLDER_SKILLS,
+} from "../systems/attributeRules.js";
 import { ActionTimingResolver } from "../systems/actionTimingResolver.js";
 import { InteractionResolver } from "../systems/interactionResolver.js";
 import { MaterialRegistry } from "../materials/materialRegistry.js";
@@ -142,6 +146,7 @@ export class GameSession {
             ? this.characterConfig.attributes
             : DEFAULT_PLAYER_BASE_ATTRIBUTES;
         this.player.addComponent(new AttributeComponent(initialAttributes));
+        this.player.addComponent(new ExperienceComponent());
         this.player.addComponent(new StatModifierComponent());
         this.player.addComponent(new SpeedComponent(1));
         this.player.addComponent(new ActionPointComponent(100));
@@ -393,6 +398,90 @@ export class GameSession {
         return false;
     }
 
+    /** Grants experience to the player and logs level-ups/unlocked point types. */
+    awardXp(amount) {
+        if (!Number.isFinite(amount) || amount <= 0 || !this.isPlayerAlive()) {
+            return null;
+        }
+
+        const exp = this.player.getComponent(ExperienceComponent);
+        const result = exp.grantXp(amount);
+
+        if (result.xpGained > 0) {
+            this.log(
+                "log.gainedXp",
+                { xp: result.xpGained },
+                { category: "progression" },
+            );
+        }
+
+        if (result.levelsGained > 0) {
+            this.log(
+                result.skillPointsGained > 0
+                    ? "log.levelUpWithSkill"
+                    : "log.levelUp",
+                { level: result.newLevel },
+                { category: "progression" },
+            );
+        }
+
+        return result;
+    }
+
+    /** Spends 1 level-up attribute point to raise `attributeId` by +1 (uncapped). */
+    spendLevelUpAttributePoint(attributeId) {
+        if (!this.isPlayerAlive()) return false;
+
+        const exp = this.player.getComponent(ExperienceComponent);
+        const attrs = this.player.getComponent(AttributeComponent);
+        if (!exp || !attrs) return false;
+
+        let currentRank;
+        try {
+            currentRank = attrs.getAttribute(attributeId);
+        } catch {
+            return false;
+        }
+
+        if (!exp.spendAttributePoint()) return false;
+
+        const nextRank = currentRank + 1;
+        attrs.setAttribute(attributeId, nextRank);
+
+        const health = this.player.getComponent(HealthComponent);
+        const derived = this.statResolver.getDerivedCombatStats(this.player);
+        const maxDelta = Math.max(0, derived.maxHealth - health.maximum);
+        health.maximum = derived.maxHealth;
+        health.current = Math.min(health.maximum, health.current + maxDelta);
+
+        const attrLabel = this.t(`attr.${attributeId}`);
+        this.log(
+            "log.attributeRaised",
+            { attribute: attrLabel, value: nextRank },
+            { category: "progression" },
+        );
+
+        return true;
+    }
+
+    /** Spends 1 skill point on an unimplemented placeholder skill entry. */
+    buySkill(skillId) {
+        if (!this.isPlayerAlive()) return false;
+
+        const skillDef = PLACEHOLDER_SKILLS.find((s) => s.id === skillId);
+        if (!skillDef) return false;
+
+        const exp = this.player.getComponent(ExperienceComponent);
+        if (!exp || !exp.spendSkillPoint(skillId)) return false;
+
+        this.log(
+            "log.skillLearned",
+            { skill: this.t(skillDef.nameKey) },
+            { category: "progression" },
+        );
+        return true;
+    }
+
     /** Removes any enemies killed outside direct combat (e.g. fire/poison processes). */
     cleanupDefeatedFloorEnemies() {
         for (const enemy of this.activeContext.spatialIndex.getEntitiesWith(
@@ -402,9 +491,11 @@ export class GameSession {
             const health = enemy.getComponent(HealthComponent);
             if (!health || health.isAlive) continue;
 
+            const xpReward = enemy.getComponent(EnemyComponent)?.xpReward ?? 0;
             this.activeContext.spatialIndex.removeEntity(enemy.id);
             this.entityManager.destroyEntity(enemy.id);
             this.turnScheduler.removeActor(enemy.id);
+            this.awardXp(xpReward);
         }
     }
 
@@ -667,6 +758,7 @@ export class GameSession {
                         { target: result.targetName },
                         { category: "combat" },
                     );
+                    this.awardXp(result.targetXpReward ?? 0);
                 } else {
                     this.log(
                         "log.combatHitEnemy",
@@ -1262,6 +1354,7 @@ export class GameSession {
     /** Returns a snapshot of run metadata and statistics for the end-of-run summary. */
     getRunSummary() {
         this.updatePlayerVisibility();
+        const exp = this.player.getComponent(ExperienceComponent)?.getSummary();
 
         return {
             worldSeed: this.worldSeed,
@@ -1272,6 +1365,8 @@ export class GameSession {
             lastWorldTime: this.simulationClock.worldTime,
             currentLevel: this.dungeonInfo.level,
             deepestLevel: this.runStats.deepestLevel,
+            finalLevel: exp?.level ?? 1,
+            totalXpEarned: exp?.totalXpEarned ?? 0,
             turnsTaken: this.runStats.turnsTaken,
             enemiesDefeated: this.runStats.enemiesDefeated,
             damageDealt: this.runStats.damageDealt,
@@ -1289,6 +1384,10 @@ export class GameSession {
     getRenderSnapshot() {
         const playerPosition = this.player.getComponent(PositionComponent);
         const health = this.player.getComponent(HealthComponent);
+        const experience = this.player
+            .getComponent(ExperienceComponent)
+            ?.getSummary();
+        const attributes = this.statResolver.getEffectiveAttributes(this.player);
         const visibleTiles = this.updatePlayerVisibility();
 
         const enemies = this.activeContext.spatialIndex
@@ -1317,6 +1416,8 @@ export class GameSession {
             exploredTiles: this.activeLevel.exploredTiles,
             revealAll: this.devState.revealAll,
             health,
+            experience,
+            attributes,
             dungeonInfo: this.dungeonInfo,
             worldTime: this.simulationClock.worldTime,
         };

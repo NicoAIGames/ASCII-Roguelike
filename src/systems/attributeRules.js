@@ -1,3 +1,5 @@
+import { ATTRIBUTE_IDS } from "../components/attributeComponent.js";
+
 /**
  * Pure formulas for attribute point-buy costs, level-up progression rules,
  * derived combat/survival stats, and hit/mitigation calculations.
@@ -5,7 +7,7 @@
  * Kept uncapped so attributes remain functional from rank 0 through 1000+.
  */
 
-export const STARTING_FREE_ATTRIBUTE_POINTS = 7;
+export const STARTING_FREE_ATTRIBUTE_POINTS = ATTRIBUTE_IDS.length;
 export const LEVEL_UP_ATTRIBUTE_POINTS = 1;
 export const LEVEL_UP_SKILL_INTERVAL = 5;
 
@@ -17,7 +19,73 @@ export const DEFAULT_PLAYER_BASE_ATTRIBUTES = Object.freeze({
     intelligence: 1,
     willpower: 1,
     charisma: 1,
+    luck: 1,
 });
+
+export const PLACEHOLDER_SKILLS = Object.freeze([
+    {
+        id: "iron_skin",
+        nameKey: "skill.ironSkin",
+        fallbackName: "Iron Skin",
+        descKey: "skill.ironSkinDesc",
+        fallbackDesc:
+            "Allows armor mitigation to reduce incoming hits to 0 damage (effect coming soon).",
+    },
+    {
+        id: "heavy_blows",
+        nameKey: "skill.heavyBlows",
+        fallbackName: "Heavy Blows",
+        descKey: "skill.heavyBlowsDesc",
+        fallbackDesc:
+            "Boosts melee damage scaling with Strength (effect coming soon).",
+    },
+    {
+        id: "fleet_step",
+        nameKey: "skill.fleetStep",
+        fallbackName: "Fleet Step",
+        descKey: "skill.fleetStepDesc",
+        fallbackDesc:
+            "Improves evasion and movement speed in combat (effect coming soon).",
+    },
+    {
+        id: "treasure_hunter",
+        nameKey: "skill.treasureHunter",
+        fallbackName: "Treasure Hunter",
+        descKey: "skill.treasureHunterDesc",
+        fallbackDesc:
+            "Further increases enemy loot retention and item rarity (effect coming soon).",
+    },
+]);
+
+/**
+ * Returns XP required to reach `level + 1` from `level`.
+ * Scales progressively so difficulty comes from XP requirements while
+ * each level strictly grants 1 attribute point (plus a skill every 5 levels).
+ */
+export function getXpRequiredForNextLevel(level) {
+    if (!Number.isInteger(level) || level < 1) {
+        throw new RangeError("level must be an integer >= 1.");
+    }
+    return Math.max(10, Math.round(25 * Math.pow(level, 1.5)));
+}
+
+/**
+ * Logarithmic drop survival chance in `[0.05, 0.96]` boosted by Luck.
+ */
+export function computeLuckDropSurvivalChance(luck = 0, baseChance = 0.65) {
+    const safeLuck = Math.max(0, luck);
+    return Math.min(
+        0.96,
+        Math.max(0.05, baseChance + 0.045 * Math.log1p(safeLuck)),
+    );
+}
+
+/**
+ * Logarithmic Luck bonus shifting spawned enemy equipment quality upward.
+ */
+export function computeLuckLootQualityBonus(luck = 0) {
+    return 0.06 * Math.log1p(Math.max(0, luck));
+}
 
 /**
  * Character-creation point-buy cost to advance a single attribute from
@@ -94,6 +162,7 @@ export function computeDerivedAttributeStats(
     const int = Math.max(0, attributes.intelligence ?? 0);
     const wil = Math.max(0, attributes.willpower ?? 0);
     const cha = Math.max(0, attributes.charisma ?? 0);
+    const lck = Math.max(0, attributes.luck ?? 0);
 
     const maxHealth = Math.max(1, Math.round(10 + 5 * con));
     const regenDelayTurns = con <= 0 ? null : Math.max(1, 11 - Math.floor(con));
@@ -122,6 +191,8 @@ export function computeDerivedAttributeStats(
         regenDelayTurns,
         regenAmount,
         socialBonus: cha,
+        dropSurvivalBonus: 0.045 * Math.log1p(lck),
+        lootQualityBonus: computeLuckLootQualityBonus(lck),
     };
 }
 

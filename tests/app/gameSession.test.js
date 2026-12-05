@@ -467,3 +467,64 @@ test("GameSession preserves exact 0-rank neglected attributes from characterConf
     assert.equal(summary.characterConfig.attributes.strength, 4);
     assert.equal(summary.characterConfig.attributes.constitution, 0);
 });
+
+test("GameSession awards XP on kills, grants level-up attribute & every-5-level skill points, and applies upgrades", () => {
+    const { session, logs } = createTestSession();
+    clearFloorEnemies(session);
+
+    // Register a custom enemy giving 10 XP and kill 3 of them (30 XP >= 25 Lv 1->2 threshold).
+    const pos = session.player.getComponent(PositionComponent);
+    session.activeLevel.world.setTerrain(pos.x + 1, pos.y, DUNGEON_TERRAIN.FLOOR);
+    session.enemyArchetypeRegistry.register({
+        id: "xp_goblin",
+        name: "XP Goblin",
+        glyph: "g",
+        color: "#88cc44",
+        maxHealth: 1,
+        speed: 1,
+        xpReward: 15,
+        damageDice: { count: 1, sides: 2, bonus: 0 },
+    });
+
+    for (let i = 0; i < 2; i++) {
+        const gob = spawnTestEnemy(session, "xp_goblin", pos.x + 1, pos.y);
+        assert.equal(session.movePlayer(1, 0), true);
+        // Step back if moved onto enemy's previous spot.
+        const current = session.player.getComponent(PositionComponent);
+        if (current.x !== pos.x) {
+            session.movePlayer(-1, 0);
+        }
+        assert.ok(gob);
+    }
+
+    const snap = session.getRenderSnapshot();
+    assert.equal(snap.experience.level, 2);
+    assert.equal(snap.experience.xp, 5);
+    assert.equal(snap.experience.unspentAttributePoints, 1);
+    assert.equal(snap.experience.unspentSkillPoints, 0);
+    assert.ok(logs.some((m) => m.includes("reached level 2")));
+
+    // Spending 1 point in Constitution raises max HP by +5 and current HP by +5.
+    const hpBefore = session.player.getComponent(HealthComponent).maximum;
+    assert.equal(session.spendLevelUpAttributePoint("constitution"), true);
+    assert.equal(
+        session.player.getComponent(HealthComponent).maximum,
+        hpBefore + 5,
+    );
+    assert.equal(
+        session.getRenderSnapshot().experience.unspentAttributePoints,
+        0,
+    );
+
+    // Reaching level 5 grants a Skill Point and enables placeholder skill buying.
+    session.awardXp(500);
+    const highSnap = session.getRenderSnapshot();
+    assert.ok(highSnap.experience.level >= 5);
+    assert.ok(highSnap.experience.unspentSkillPoints >= 1);
+    assert.equal(session.buySkill("iron_skin"), true);
+    assert.ok(
+        session
+            .getRenderSnapshot()
+            .experience.purchasedSkills.includes("iron_skin"),
+    );
+});

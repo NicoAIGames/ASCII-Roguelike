@@ -297,12 +297,13 @@ body {
     left: 0;
 
     width: 100%;
-    height: 116px;
+    min-height: 116px;
+    height: auto;
 
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 15px;
+    gap: 12px;
 
     padding: 14px 24px;
 
@@ -311,6 +312,13 @@ body {
 
     color: #eee;
     pointer-events: none;
+}
+
+#hud-bars-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 24px;
 }
 
 /* Dungeon name and floor. */
@@ -374,6 +382,49 @@ body {
     text-align: right;
     /* Keep numeric HP values aligned as digits change. */
     font-variant-numeric: tabular-nums;
+}
+
+#xp-display {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: min(320px, 50vw);
+}
+
+#player-level {
+    color: #ffd166;
+    font-size: 13px;
+    font-weight: bold;
+    white-space: nowrap;
+}
+
+#xp-bar {
+    flex: 1;
+    height: 10px;
+    overflow: hidden;
+    background: #232329;
+    border: 1px solid #555;
+    border-radius: 2px;
+}
+
+#xp-bar-fill {
+    width: 0%;
+    height: 100%;
+    background: #4e9af1;
+    transition: width 120ms ease;
+}
+
+#xp-numbers {
+    color: #ccc;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+#level-up-button.has-points {
+    border-color: #ffd166;
+    background: rgba(96, 70, 22, 0.88);
+    color: #ffffff;
 }
 
 /* Responsive HUD adjustments. */
@@ -541,6 +592,7 @@ body {
 #mobile-context-actions[hidden],
 .mobile-action-btn[hidden],
 #mobile-menu-button[hidden],
+#mobile-level-up-button[hidden],
 #mobile-menu-panel[hidden] {
     display: none !important;
 }
@@ -548,6 +600,7 @@ body {
 /* Desktop hides mobile-only controls. */
 #game-ui.platform-desktop #mobile-controls,
 #game-ui.platform-desktop #mobile-menu-button,
+#game-ui.platform-desktop #mobile-level-up-button,
 #game-ui.platform-desktop #mobile-menu-panel {
     display: none !important;
 }
@@ -559,6 +612,7 @@ body {
 }
 
 #game-ui.platform-mobile.menu-open #mobile-controls,
+#game-ui.platform-mobile.menu-open #mobile-level-up-button,
 #game-ui.platform-mobile.menu-open #mobile-menu-button {
     display: none !important;
 }
@@ -579,24 +633,31 @@ body {
     top: calc(86px + env(safe-area-inset-top, 0px));
 }
 
-/* Portrait mobile HUD displays HP only for maximum dungeon vertical space. */
+/* Portrait mobile HUD displays HP + compact Level & XP for maximum vertical dungeon view. */
 #game-ui.platform-mobile.orientation-portrait #game-hud {
+    min-height: 0;
     height: auto;
-    padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
-    gap: 0;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 14px 8px;
+    gap: 6px;
 }
 
 #game-ui.platform-mobile.orientation-portrait #dungeon-info {
     display: none;
 }
 
-#game-ui.platform-mobile.orientation-portrait #health-display {
+#game-ui.platform-mobile.orientation-portrait #hud-bars-row {
+    gap: 6px;
+}
+
+#game-ui.platform-mobile.orientation-portrait #health-display,
+#game-ui.platform-mobile.orientation-portrait #xp-display {
     width: 100%;
     max-width: 420px;
 }
 
-/* Landscape mobile HUD preserves normal dungeon info + HP in a slimmer bar. */
+/* Landscape mobile HUD preserves normal dungeon info + HP + XP in a slimmer bar. */
 #game-ui.platform-mobile.orientation-landscape #game-hud {
+    min-height: 0;
     height: auto;
     padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px;
     gap: 6px;
@@ -607,7 +668,44 @@ body {
 }
 
 #game-ui.platform-mobile.orientation-landscape #health-display {
-    width: min(380px, 60vw);
+    width: min(280px, 44vw);
+}
+
+#game-ui.platform-mobile.orientation-landscape #xp-display {
+    width: min(260px, 38vw);
+}
+
+#mobile-level-up-button {
+    position: absolute;
+    right: calc(14px + env(safe-area-inset-right, 0px));
+    bottom: calc(136px + env(safe-area-inset-bottom, 0px));
+
+    min-height: 40px;
+    padding: 8px 14px;
+    border: 1px solid #ffd166;
+    border-radius: 6px;
+    background: rgba(96, 70, 22, 0.92);
+    color: #ffffff;
+    font: inherit;
+    font-size: 13px;
+    font-weight: bold;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.level-up-tabs {
+    display: flex;
+    gap: 8px;
+}
+
+.level-up-tabs[hidden] {
+    display: none;
+}
+
+.level-up-tabs .menu-secondary-btn.is-active {
+    border-color: #ffd166;
+    background: #2f2612;
+    color: #ffffff;
 }
 
 /* Mobile log positioning: clear of D-pad and bottom-right Menu button. */

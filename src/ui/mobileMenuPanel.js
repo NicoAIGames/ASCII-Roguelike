@@ -9,12 +9,18 @@ export class MobileMenuPanel {
         contentElement,
         translator = null,
         getDevState = () => ({ revealAll: false, invulnerable: false }),
+        getExperienceState = () => ({
+            level: 1,
+            unspentAttributePoints: 0,
+            unspentSkillPoints: 0,
+        }),
         isFullscreenActive = () => false,
         onToggleRevealMap,
         onToggleInvulnerable,
         onTeleportUpStairs,
         onTeleportDownStairs,
         onToggleFullscreen,
+        onOpenLevelUp,
         onOpenActionLog,
         onOpenSettings,
         onSelectPlaceholder,
@@ -29,6 +35,7 @@ export class MobileMenuPanel {
         this.contentElement = contentElement;
         this.translator = translator;
         this.getDevState = getDevState;
+        this.getExperienceState = getExperienceState;
         this.isFullscreenActive = isFullscreenActive;
 
         this.onToggleRevealMap = onToggleRevealMap;
@@ -36,6 +43,7 @@ export class MobileMenuPanel {
         this.onTeleportUpStairs = onTeleportUpStairs;
         this.onTeleportDownStairs = onTeleportDownStairs;
         this.onToggleFullscreen = onToggleFullscreen;
+        this.onOpenLevelUp = onOpenLevelUp;
         this.onOpenActionLog = onOpenActionLog;
         this.onOpenSettings = onOpenSettings;
         this.onSelectPlaceholder = onSelectPlaceholder;
@@ -140,9 +148,24 @@ export class MobileMenuPanel {
             ]),
         );
 
-        // 2. Active tools (Fullscreen, Action Log, Settings).
+        // 2. Active tools (Level Up, Fullscreen, Action Log, Settings).
+        const expState = this.getExperienceState();
+        const totalUnspent =
+            (expState.unspentAttributePoints ?? 0) +
+            (expState.unspentSkillPoints ?? 0);
+
         this.contentElement.appendChild(
             this.createSection(this.t("ui.menu", "Menu"), [
+                {
+                    label: this.t("ui.levelUp", "Level Up"),
+                    badge:
+                        totalUnspent > 0
+                            ? String(totalUnspent)
+                            : this.t("ui.level", `Lv ${expState.level}`, {
+                                  level: expState.level,
+                              }),
+                    onClick: () => this.onOpenLevelUp?.(),
+                },
                 {
                     label: this.t("ui.fullscreen", "Fullscreen"),
                     badge: this.isFullscreenActive() ? onLabel : offLabel,

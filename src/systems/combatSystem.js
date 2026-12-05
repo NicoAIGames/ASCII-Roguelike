@@ -151,6 +151,8 @@ export class CombatSystem {
 
         const targetIdentity = target.getComponent(IdentityComponent);
         const targetName = targetIdentity?.name ?? target.name;
+        const targetEnemyComponent = target.getComponent(EnemyComponent);
+        const targetXpReward = targetEnemyComponent?.xpReward ?? 0;
 
         const hitChance = computeHitChance(
             attackerCombat.toHit,
@@ -213,6 +215,7 @@ export class CombatSystem {
             attackerId,
             targetId,
             targetName,
+            targetXpReward,
             hitChance,
             rolls: damageRoll.rolls,
             damageBonus:
@@ -243,6 +246,8 @@ export class CombatSystem {
 
         const targetIdentity = target.getComponent(IdentityComponent);
         const targetName = targetIdentity?.name ?? target.name;
+        const targetEnemyComponent = target.getComponent(EnemyComponent);
+        const targetXpReward = targetEnemyComponent?.xpReward ?? 0;
         const targetCombat = this.statResolver.getDerivedCombatStats(target);
 
         if (this.rollUnit() < targetCombat.instantDeathResistance) {

@@ -20,6 +20,22 @@ function collectElements() {
         status: document.getElementById("status"),
         actionLogElement: document.getElementById("recent-action-log"),
         settingsButton: document.getElementById("settings-button"),
+        levelUpButton: document.getElementById("level-up-button"),
+        closeLevelUpButton: document.getElementById("close-level-up"),
+        mobileLevelUpButton: document.getElementById("mobile-level-up-button"),
+        levelUpScreen: document.getElementById("level-up-screen"),
+        levelUpMeta: document.getElementById("level-up-meta"),
+        levelUpTabs: document.getElementById("level-up-tabs"),
+        levelUpTabAttributes: document.getElementById(
+            "level-up-tab-attributes",
+        ),
+        levelUpTabSkills: document.getElementById("level-up-tab-skills"),
+        levelUpContent: document.getElementById("level-up-content"),
+        levelUpPreviewGrid: document.getElementById("level-up-preview-grid"),
+        playerLevelElement: document.getElementById("player-level"),
+        xpBarElement: document.getElementById("xp-bar"),
+        xpBarFill: document.getElementById("xp-bar-fill"),
+        xpNumbersElement: document.getElementById("xp-numbers"),
         actionLogButton: document.getElementById("action-log-button"),
         actionLogPanelElement: document.getElementById("action-log-panel"),
         actionLogEntries: document.getElementById("action-log-entries"),
@@ -132,7 +148,11 @@ async function initializeGame() {
 
         const snapshot = activeSession.getRenderSnapshot();
 
-        screenController.updateHUD(snapshot.dungeonInfo, snapshot.health);
+        screenController.updateHUD(
+            snapshot.dungeonInfo,
+            snapshot.health,
+            snapshot.experience,
+        );
 
         renderer.render(
             snapshot.world,

@@ -5,6 +5,7 @@ import { MobileControls } from "../ui/mobileControls.js";
 import { MobileMenuPanel } from "../ui/mobileMenuPanel.js";
 import { RunSummaryPanel } from "../ui/runSummaryPanel.js";
 import { AttributeAllocationPanel } from "../ui/attributeAllocationPanel.js";
+import { LevelUpPanel } from "../ui/levelUpPanel.js";
 import { FullscreenController } from "./fullscreenController.js";
 import { computeViewportProfile } from "./viewportProfile.js";
 
@@ -16,6 +17,7 @@ export const GAME_SCREENS = Object.freeze({
     CLASS_CREATION: "class_creation",
     ATTRIBUTE_CREATION: "attribute_creation",
     GAMEPLAY: "gameplay",
+    LEVEL_UP: "level_up",
     ACTION_LOG: "action_log",
     SETTINGS: "settings",
     MOBILE_MENU: "mobile_menu",
@@ -97,6 +99,34 @@ export class ScreenController {
                   onChange: () => this.refreshCreationBadges(),
               })
             : null;
+
+        this.levelUpPanel =
+            elements.levelUpScreen && elements.levelUpContent
+                ? new LevelUpPanel({
+                      panel: elements.levelUpScreen,
+                      headerMetaElement: elements.levelUpMeta,
+                      tabsElement: elements.levelUpTabs,
+                      attributesTabButton: elements.levelUpTabAttributes,
+                      skillsTabButton: elements.levelUpTabSkills,
+                      contentElement: elements.levelUpContent,
+                      previewElement: elements.levelUpPreviewGrid,
+                      translator,
+                      onSpendAttribute: (attributeId) => {
+                          if (!this.session?.spendLevelUpAttributePoint(attributeId)) {
+                              return null;
+                          }
+                          this.onRender?.();
+                          return this.session.getRenderSnapshot();
+                      },
+                      onBuySkill: (skillId) => {
+                          if (!this.session?.buySkill(skillId)) {
+                              return null;
+                          }
+                          this.onRender?.();
+                          return this.session.getRenderSnapshot();
+                      },
+                  })
+                : null;
         this.refreshCreationBadges();
 
         this.mobileControls = null;
@@ -213,6 +243,12 @@ export class ScreenController {
                         invulnerable: false,
                     }),
                 }),
+                getExperienceState: () =>
+                    this.session?.getRenderSnapshot()?.experience ?? {
+                        level: 1,
+                        unspentAttributePoints: 0,
+                        unspentSkillPoints: 0,
+                    },
                 isFullscreenActive: () => this.fullscreenController.isActive(),
                 onToggleRevealMap: () => {
                     if (!this.session) return;
@@ -243,6 +279,9 @@ export class ScreenController {
                         );
                     }
                 },
+                onOpenLevelUp: () => {
+                    this.openLevelUpScreen(GAME_SCREENS.MOBILE_MENU);
+                },
                 onOpenActionLog: () => {
                     this.returnScreen = GAME_SCREENS.MOBILE_MENU;
                     this.setScreen(GAME_SCREENS.ACTION_LOG);
@@ -271,6 +310,9 @@ export class ScreenController {
     bindEvents() {
         const {
             settingsButton,
+            levelUpButton,
+            closeLevelUpButton,
+            mobileLevelUpButton,
             actionLogButton,
             closeActionLogButton,
             doorPopupOpenButton,
@@ -332,6 +374,22 @@ export class ScreenController {
             this.logMessage(this.translator.t("log.settingsNotImplemented"), {
                 category: "system",
             });
+        });
+
+        levelUpButton?.addEventListener("click", () => {
+            if (this.currentScreen === GAME_SCREENS.GAMEPLAY) {
+                this.openLevelUpScreen(GAME_SCREENS.GAMEPLAY);
+            }
+        });
+
+        mobileLevelUpButton?.addEventListener("click", () => {
+            if (this.currentScreen === GAME_SCREENS.GAMEPLAY) {
+                this.openLevelUpScreen(GAME_SCREENS.GAMEPLAY);
+            }
+        });
+
+        closeLevelUpButton?.addEventListener("click", () => {
+            this.setScreen(this.returnScreen ?? GAME_SCREENS.GAMEPLAY);
         });
 
         actionLogButton?.addEventListener("click", () => {
@@ -500,6 +558,12 @@ export class ScreenController {
             this.runSummaryPanel?.close();
         }
 
+        if (screen === GAME_SCREENS.LEVEL_UP && this.session) {
+            this.levelUpPanel?.open(this.session.getRenderSnapshot());
+        } else {
+            this.levelUpPanel?.close();
+        }
+
         if (screen === GAME_SCREENS.ACTION_LOG) {
             this.actionLogPanel.open();
         } else {
@@ -570,10 +634,18 @@ export class ScreenController {
 
         if (
             this.currentScreen === GAME_SCREENS.ACTION_LOG ||
-            this.currentScreen === GAME_SCREENS.MOBILE_MENU
+            this.currentScreen === GAME_SCREENS.MOBILE_MENU ||
+            this.currentScreen === GAME_SCREENS.LEVEL_UP
         ) {
             this.setScreen(this.returnScreen ?? GAME_SCREENS.GAMEPLAY);
         }
+    }
+
+    /** Opens the in-run Level-Up / Character Progression overlay. */
+    openLevelUpScreen(returnScreen = GAME_SCREENS.GAMEPLAY) {
+        if (!this.session) return;
+        this.returnScreen = returnScreen;
+        this.setScreen(GAME_SCREENS.LEVEL_UP);
     }
 
     /** Restores the main gameplay screen. */
@@ -687,14 +759,20 @@ export class ScreenController {
         });
     }
 
-    /** Refreshes the HUD's dungeon title, floor level, and player health bar. */
-    updateHUD(dungeonInfo, health) {
+    /** Refreshes the HUD's dungeon title, floor level, health bar, level, and XP progress. */
+    updateHUD(dungeonInfo, health, experience = null) {
         const {
             dungeonNameElement,
             dungeonLevelElement,
             healthBarFill,
             healthNumbersElement,
             healthBarElement,
+            playerLevelElement,
+            xpBarElement,
+            xpBarFill,
+            xpNumbersElement,
+            levelUpButton,
+            mobileLevelUpButton,
         } = this.elements;
 
         const percentage = Math.max(
@@ -712,5 +790,49 @@ export class ScreenController {
         healthNumbersElement.textContent = `${health.current} / ${health.maximum}`;
         healthBarElement.setAttribute("aria-valuemax", health.maximum);
         healthBarElement.setAttribute("aria-valuenow", health.current);
+
+        if (experience) {
+            const xpPercentage = Math.max(
+                0,
+                Math.min(
+                    100,
+                    (experience.xp / Math.max(1, experience.xpToNext)) * 100,
+                ),
+            );
+            const unspentTotal =
+                (experience.unspentAttributePoints ?? 0) +
+                (experience.unspentSkillPoints ?? 0);
+
+            if (playerLevelElement) {
+                playerLevelElement.textContent = this.translator.t("ui.level", {
+                    level: experience.level,
+                });
+            }
+            if (xpBarFill) {
+                xpBarFill.style.width = `${xpPercentage}%`;
+            }
+            if (xpNumbersElement) {
+                xpNumbersElement.textContent = this.translator.t("ui.xpDisplay", {
+                    xp: experience.xp,
+                    xpToNext: experience.xpToNext,
+                });
+            }
+            if (xpBarElement) {
+                xpBarElement.setAttribute("aria-valuemax", experience.xpToNext);
+                xpBarElement.setAttribute("aria-valuenow", experience.xp);
+            }
+            if (levelUpButton) {
+                levelUpButton.classList.toggle("has-points", unspentTotal > 0);
+            }
+            if (mobileLevelUpButton) {
+                mobileLevelUpButton.hidden = unspentTotal <= 0;
+                mobileLevelUpButton.textContent =
+                    unspentTotal > 0
+                        ? this.translator.t("ui.levelUpBadge", {
+                              count: unspentTotal,
+                          })
+                        : this.translator.t("ui.levelUp");
+            }
+        }
     }
 }
