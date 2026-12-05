@@ -274,6 +274,37 @@ test("SkillScreenPanel supports creation free pick, tag popups, collapsed locked
         );
         assert.equal(subRows.length, 1);
         assert.ok(subRows[0].children[0].children[0].textContent.includes("Long Stride"));
+
+        // Progression search & tags hide subskills unless their parent skill is already owned.
+        const progContainer = createFakeElement("div");
+        const progPanel = new SkillScreenPanel({
+            container: progContainer,
+            mode: "progression",
+            translator: new Translator(),
+        });
+        progPanel.render({
+            experience: { level: 5, unspentSkillPoints: 1, skillRanks: {} },
+        });
+        progPanel.toggleTag("effect", "subskill");
+        const unownedSubRows = findAll(
+            progContainer,
+            (n) => n.className === "attribute-row skill-row",
+        );
+        assert.equal(unownedSubRows.length, 0);
+
+        progPanel.render({
+            experience: {
+                level: 5,
+                unspentSkillPoints: 1,
+                skillRanks: { dash: 1 },
+            },
+        });
+        const ownedSubNames = findAll(
+            progContainer,
+            (n) => n.className === "attribute-row skill-row",
+        ).map((row) => row.children[0].children[0].textContent);
+        assert.equal(ownedSubNames.length, 1);
+        assert.ok(ownedSubNames[0].startsWith("Long Stride"));
     } finally {
         globalThis.document = previousDocument;
     }

@@ -190,14 +190,14 @@ const RAW_SKILLS = [
         parentSkillId: null,
         implemented: true,
         summary:
-            "Dash up to 3 tiles in a direction (10 Stamina, 75 AP across 25-tick steps) while invulnerable.",
+            "Dash up to 3 tiles in a direction (10 Stamina, 75 AP across 25-tick steps), passing through creatures while invulnerable.",
         fullDescription:
-            "Bursts rapidly forward up to 3 tiles across 3 short timed steps. From activation until the dash finishes (or hits an obstacle), incoming damage is blocked completely. Cannot activate if Stamina is below 10 or the very first tile is blocked.",
+            "Bursts rapidly forward up to 3 tiles across 3 short timed steps, phasing right through any creatures along the way as if they were not there, though you cannot end on the same tile as one. From activation until the dash finishes (or hits a solid obstacle), incoming damage is blocked completely. Cannot activate if Stamina is below 10, a wall blocks step 1, or every reachable tile ends on a creature.",
         advancedDetails: [
-            "Costs 10 Stamina on activation; fails with 0 cost if Stamina < 10 or first step tile is blocked.",
+            "Costs 10 Stamina on activation; fails with 0 cost if Stamina < 10, a solid obstacle blocks tile 1, or no open landing tile exists.",
             "Takes 75 total AP divided into three 25-AP movement increments (1 tile each).",
-            "Grants complete damage immunity from activation until completion or early wall/creature stop.",
-            "Uninterruptible once started and never passes through solid walls, closed doors, or other creatures.",
+            "Grants complete damage immunity from activation until completion or early wall stop.",
+            "Phases through creatures freely without hitting or stopping on them, but never finishes sharing a tile with one.",
         ],
     },
     {
@@ -243,11 +243,11 @@ const RAW_SKILLS = [
         parentSkillId: null,
         implemented: true,
         summary:
-            "Charge an enemy across open ground, stun and push them into a wall for Strength-scaled impact damage (25 Stamina).",
+            "Charge in a direction, stunning and pushing the first enemy into a wall for Strength-scaled impact damage (25 Stamina).",
         fullDescription:
-            "Charges down a straight line with no max distance limit toward the first enemy beyond at least 1 empty tile. Strikes lightly on first contact, immediately stuns the target, shoves them ahead until they hit a solid wall, deals heavy impact damage scaled by Strength, and leaves them stunned for 100 ticks after impact.",
+            "Charges down a straight line with no max distance limit toward any obstacle. If an enemy is along the path after at least 1 free tile, strikes lightly on first contact, immediately stuns them, shoves them ahead until they hit a solid wall, deals heavy impact damage scaled by Strength, and leaves them stunned for 100 ticks after impact. If no enemy is in your path, you still charge straight to the wall, wasting the Stamina.",
         advancedDetails: [
-            "Requires 25 Stamina and at least 1 free walkable tile between you and an enemy along the chosen direction; refuses without spending Stamina otherwise.",
+            "Requires 25 Stamina and at least 1 free walkable tile in front of you; does not check ahead for an enemy and wastes Stamina if none is hit.",
             "Moves 1 tile per 75 base AP increment with NO damage immunity; enemies can still strike or stun you mid-charge.",
             "Cannot be manually cancelled by the player, though being stunned stops the charge early.",
             "Contact hit deals 2 + floor(Strength × 0.8) raw damage; wall slam deals 8 + floor(Strength × 2.5) raw damage (armor applies normally).",
@@ -391,6 +391,7 @@ export function filterSkills(
         searchText = "",
         selectedTags = {},
         includeSubskills = true,
+        ownedSkillIds = null,
     } = {},
 ) {
     const tokens = searchText
@@ -404,8 +405,19 @@ export function filterSkills(
     );
 
     return skills.filter((skill) => {
-        if (!includeSubskills && skill.parentSkillId) {
-            return false;
+        if (skill.parentSkillId) {
+            if (!includeSubskills) {
+                return false;
+            }
+            if (ownedSkillIds !== null) {
+                const ownsParent =
+                    ownedSkillIds instanceof Set
+                        ? ownedSkillIds.has(skill.parentSkillId)
+                        : (ownedSkillIds[skill.parentSkillId] ?? 0) > 0;
+                if (!ownsParent) {
+                    return false;
+                }
+            }
         }
 
         if (tokens.length > 0) {

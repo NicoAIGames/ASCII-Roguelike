@@ -253,12 +253,14 @@ export class SkillScreenPanel {
             this.searchText.trim().length > 0 ||
             Object.keys(this.selectedTags).length > 0;
 
-        // When filtering by subskill or specific search text, include matching subskills too;
-        // otherwise keep subskills inside their parent skill's Subskills tab cleanly.
+        // When searching/filtering by tags, show subskills ONLY if the player already owns the parent skill.
+        const ownedSkillIds =
+            this.mode === "creation" ? {} : state.skillRanks;
         const filtered = filterSkills(SKILL_DEFINITIONS, {
             searchText: this.searchText,
             selectedTags: this.selectedTags,
             includeSubskills: hasSearchOrTags,
+            ownedSkillIds,
         });
 
         if (filtered.length === 0) {

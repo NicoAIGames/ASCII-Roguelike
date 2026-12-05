@@ -1544,13 +1544,42 @@ export class GameSession {
         return this.schedulePlayerRecovery(result);
     }
 
-    /** Returns true if `(x, y, z)` is walkable terrain and free of occupying entities. */
-    isTileWalkableAndEmpty(x, y, z) {
+    /** Returns true if `(x, y, z)` is walkable terrain regardless of occupying creatures. */
+    isTileWalkableTerrain(x, y, z) {
         const world = this.activeContext.spatialIndex.world;
         if (!world.isInBounds(x, y, z)) return false;
         const terrain = this.terrainRegistry.get(world.getTerrain(x, y, z));
-        if (!terrain?.movement?.walkable) return false;
+        return Boolean(terrain?.movement?.walkable);
+    }
+
+    /** Returns true if `(x, y, z)` is walkable terrain and free of occupying entities. */
+    isTileWalkableAndEmpty(x, y, z) {
+        if (!this.isTileWalkableTerrain(x, y, z)) return false;
         return this.activeContext.spatialIndex.getEntitiesAt(x, y, z).length === 0;
+    }
+
+    /** Returns true if `(x, y, z)` contains another active entity besides `excludeEntityId`. */
+    hasOtherEntityAt(x, y, z, excludeEntityId = this.player?.id) {
+        const occupants = this.activeContext.spatialIndex.getEntitiesAt(x, y, z);
+        return occupants.some((id) => id !== excludeEntityId);
+    }
+
+    /**
+     * Checks whether a creature-free landing tile exists within `steps` straight
+     * along `(dx, dy)` before encountering non-walkable terrain.
+     */
+    hasEmptyDashLanding(startX, startY, z, dx, dy, steps) {
+        for (let step = 1; step <= steps; step++) {
+            const x = startX + dx * step;
+            const y = startY + dy * step;
+            if (!this.isTileWalkableTerrain(x, y, z)) {
+                return false;
+            }
+            if (!this.hasOtherEntityAt(x, y, z)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Applies mitigated skill damage directly to an enemy and handles defeat/drops/XP. */
@@ -1642,15 +1671,18 @@ export class GameSession {
         const now = this.simulationClock.worldTime;
 
         if (skillId === "dash") {
+            const totalSteps = exp.hasSkill("long_stride") ? 4 : 3;
             const firstX = pos.x + dx;
             const firstY = pos.y + dy;
-            if (!this.isTileWalkableAndEmpty(firstX, firstY, pos.z)) {
+            if (
+                !this.isTileWalkableTerrain(firstX, firstY, pos.z) ||
+                !this.hasEmptyDashLanding(pos.x, pos.y, pos.z, dx, dy, totalSteps)
+            ) {
                 this.log("log.skillBlocked", {}, { category: "movement" });
                 return { accepted: false };
             }
 
             resources.spendStamina(cost);
-            const totalSteps = exp.hasSkill("long_stride") ? 4 : 3;
             const stepTicks = this.timingResolver.resolve(this.player, {
                 actionCost: 25,
                 executionDelay: 0,
@@ -1682,45 +1714,11 @@ export class GameSession {
         }
 
         if (skillId === "bull_rush") {
-            // Step 1 must be open (need at least one free tile between player and enemy).
+            // Step 1 must be open terrain without an adjacent blocking entity; no enemy required ahead.
             const firstX = pos.x + dx;
             const firstY = pos.y + dy;
             if (!this.isTileWalkableAndEmpty(firstX, firstY, pos.z)) {
-                this.log("log.chargeNoTarget", {}, { category: "combat" });
-                return { accepted: false };
-            }
-
-            // Trace straight along (dx, dy) looking for the first enemy after >= 1 open tiles.
-            const world = this.activeContext.spatialIndex.world;
-            let scanX = firstX + dx;
-            let scanY = firstY + dy;
-            let foundEnemy = null;
-
-            while (world.isInBounds(scanX, scanY, pos.z)) {
-                const terrain = this.terrainRegistry.get(
-                    world.getTerrain(scanX, scanY, pos.z),
-                );
-                if (!terrain?.movement?.walkable) break;
-
-                const occupantIds = this.activeContext.spatialIndex.getEntitiesAt(
-                    scanX,
-                    scanY,
-                    pos.z,
-                );
-                if (occupantIds.length > 0) {
-                    const candidate = this.entityManager.getEntity(occupantIds[0]);
-                    if (candidate?.hasComponent(EnemyComponent)) {
-                        foundEnemy = candidate;
-                    }
-                    break;
-                }
-
-                scanX += dx;
-                scanY += dy;
-            }
-
-            if (!foundEnemy) {
-                this.log("log.chargeNoTarget", {}, { category: "combat" });
+                this.log("log.skillBlocked", {}, { category: "combat" });
                 return { accepted: false };
             }
 
@@ -1736,7 +1734,7 @@ export class GameSession {
                 type: "bull_rush",
                 dx,
                 dy,
-                targetId: foundEnemy.id,
+                targetId: null,
                 phase: "approach",
                 invulnerable: false,
                 uncancellable: true,
@@ -1791,12 +1789,48 @@ export class GameSession {
     resolveDashStep(eventTime, payload) {
         const exec = this.activeSkillExecution;
         const pos = this.player.getComponent(PositionComponent);
-        const nextX = pos.x + exec.dx;
-        const nextY = pos.y + exec.dy;
 
-        if (!this.isTileWalkableAndEmpty(nextX, nextY, pos.z)) {
+        const finishDashSafely = () => {
+            // Never finish on the same tile as another creature: step back along dash line if needed.
+            if (this.hasOtherEntityAt(pos.x, pos.y, pos.z)) {
+                for (let step = 1; step <= 4; step++) {
+                    const backX = pos.x - exec.dx * step;
+                    const backY = pos.y - exec.dy * step;
+                    if (this.isTileWalkableAndEmpty(backX, backY, pos.z)) {
+                        this.activeContext.spatialIndex.moveEntity(
+                            this.player.id,
+                            backX,
+                            backY,
+                            pos.z,
+                        );
+                        this.updatePlayerVisibility();
+                        break;
+                    }
+                }
+            }
             this.activeSkillExecution = null;
             this.turnScheduler.scheduleActor(this.player.id, eventTime);
+        };
+
+        const nextX = pos.x + exec.dx;
+        const nextY = pos.y + exec.dy;
+        const canPassNext = this.isTileWalkableTerrain(nextX, nextY, pos.z);
+        const nextOccupied =
+            canPassNext && this.hasOtherEntityAt(nextX, nextY, pos.z);
+        const canContinueBeyond =
+            !nextOccupied ||
+            (exec.remainingSteps > 1 &&
+                this.hasEmptyDashLanding(
+                    nextX,
+                    nextY,
+                    pos.z,
+                    exec.dx,
+                    exec.dy,
+                    exec.remainingSteps - 1,
+                ));
+
+        if (!canPassNext || !canContinueBeyond) {
+            finishDashSafely();
             return;
         }
 
@@ -1809,8 +1843,7 @@ export class GameSession {
         exec.remainingSteps -= 1;
 
         if (exec.remainingSteps <= 0) {
-            this.activeSkillExecution = null;
-            this.turnScheduler.scheduleActor(this.player.id, eventTime);
+            finishDashSafely();
             return;
         }
 
@@ -1839,14 +1872,6 @@ export class GameSession {
             return;
         }
 
-        const target = this.entityManager.getEntity(exec.targetId);
-        const targetHealth = target?.getComponent(HealthComponent);
-        const targetPos = target?.getComponent(PositionComponent);
-        if (!target || !target.active || !targetHealth?.isAlive || !targetPos) {
-            finishCharge(eventTime);
-            return;
-        }
-
         const str =
             this.statResolver.getEffectiveAttributes(this.player).strength ?? 0;
         const exp = this.player.getComponent(ExperienceComponent);
@@ -1854,7 +1879,7 @@ export class GameSession {
         const playerPos = this.player.getComponent(PositionComponent);
         this.recordPlayerCombatActivity(eventTime);
 
-        const slamAgainstWall = () => {
+        const slamAgainstWall = (target) => {
             const wallRaw = Math.round(
                 (8 + Math.floor(str * 2.5)) * wallBoost,
             );
@@ -1874,10 +1899,33 @@ export class GameSession {
             const nextX = playerPos.x + exec.dx;
             const nextY = playerPos.y + exec.dy;
 
-            if (nextX === targetPos.x && nextY === targetPos.y) {
+            if (!this.isTileWalkableTerrain(nextX, nextY, playerPos.z)) {
+                finishCharge(eventTime);
+                return;
+            }
+
+            const occupantIds = this.activeContext.spatialIndex.getEntitiesAt(
+                nextX,
+                nextY,
+                playerPos.z,
+            );
+            if (occupantIds.length > 0) {
+                const candidate = this.entityManager.getEntity(occupantIds[0]);
+                const candidateHealth = candidate?.getComponent(HealthComponent);
+                if (
+                    !candidate ||
+                    !candidate.active ||
+                    !candidate.hasComponent(EnemyComponent) ||
+                    !candidateHealth?.isAlive
+                ) {
+                    finishCharge(eventTime);
+                    return;
+                }
+
+                exec.targetId = candidate.id;
                 const contactRaw = 2 + Math.floor(str * 0.8);
                 const contactHit = this.applySkillHitToEnemy(
-                    target,
+                    candidate,
                     contactRaw,
                     eventTime,
                 );
@@ -1892,17 +1940,18 @@ export class GameSession {
                 );
 
                 // Target becomes stunned from first push until 100 ticks after wall impact.
-                target.stunnedUntilTime = eventTime + 100000;
+                candidate.stunnedUntilTime = eventTime + 100000;
 
-                const pushX = targetPos.x + exec.dx;
-                const pushY = targetPos.y + exec.dy;
-                if (!this.isTileWalkableAndEmpty(pushX, pushY, targetPos.z)) {
-                    slamAgainstWall();
+                const candPos = candidate.getComponent(PositionComponent);
+                const pushX = candPos.x + exec.dx;
+                const pushY = candPos.y + exec.dy;
+                if (!this.isTileWalkableAndEmpty(pushX, pushY, candPos.z)) {
+                    slamAgainstWall(candidate);
                     return;
                 }
 
                 this.activeContext.movementSystem.moveEntity(
-                    target.id,
+                    candidate.id,
                     exec.dx,
                     exec.dy,
                 );
@@ -1922,11 +1971,6 @@ export class GameSession {
                 return;
             }
 
-            if (!this.isTileWalkableAndEmpty(nextX, nextY, playerPos.z)) {
-                finishCharge(eventTime);
-                return;
-            }
-
             this.activeContext.movementSystem.moveEntity(
                 this.player.id,
                 exec.dx,
@@ -1943,10 +1987,18 @@ export class GameSession {
         }
 
         // Phase: pushing enemy ahead toward the wall.
+        const target = this.entityManager.getEntity(exec.targetId);
+        const targetHealth = target?.getComponent(HealthComponent);
+        const targetPos = target?.getComponent(PositionComponent);
+        if (!target || !target.active || !targetHealth?.isAlive || !targetPos) {
+            finishCharge(eventTime);
+            return;
+        }
+
         const pushX = targetPos.x + exec.dx;
         const pushY = targetPos.y + exec.dy;
         if (!this.isTileWalkableAndEmpty(pushX, pushY, targetPos.z)) {
-            slamAgainstWall();
+            slamAgainstWall(target);
             return;
         }
 

@@ -860,23 +860,54 @@ test("Dash consumes 10 Stamina, uses 25-tick steps with invulnerability, stops a
     assert.equal(resources.stamina, startStamina - 10);
 
     assert.equal(session.completePreparedAction(prep), true);
-    assert.equal(pos.x, pos.x); // sanity position check below
     assert.equal(world.getTerrain(pos.x + 1, pos.y, pos.z), DUNGEON_TERRAIN.WALL);
     assert.equal(health.current, hpBefore);
     assert.equal(session.isPlayerInvulnerable(), false);
     assert.equal(session.simulationClock.worldTime - t0, 75);
 
-    // Long Stride subskill extends Dash distance to 4 tiles; low Stamina (< 10) refuses cleanly.
-    const exp = session.player.getComponent(ExperienceComponent);
-    exp.unspentSkillPoints = 1;
-    assert.equal(session.buySkill("long_stride"), true);
+    // Dash passes THROUGH a creature on step 1/2 cleanly if an empty tile lies ahead,
+    // and never finishes on the same tile as a creature.
     for (let dx = -1; dx >= -5; dx--) {
         world.setTerrain(pos.x + dx, pos.y, DUNGEON_TERRAIN.FLOOR);
     }
+    world.setTerrain(pos.x - 6, pos.y, DUNGEON_TERRAIN.WALL);
+    resources.stamina = 40;
+    const blockerRat = spawnTestEnemy(session, "cave_rat", pos.x - 1, pos.y);
+    blockerRat.getComponent(HealthComponent).current = 100;
+    blockerRat.stunnedUntilTime = 999999; // Keep stationary on step-1 tile to verify pass-through.
+    const startPassX = pos.x;
     assert.equal(session.executeSkillAction("dash", { dx: -1, dy: 0 }), true);
-    assert.equal(resources.stamina, 6); // 25 -> 15 (t=75) -> 5 (spend 10) -> +1 regen at t=100 -> 6 (at t=175)
+    assert.equal(pos.x, startPassX - 3);
+    assert.equal(session.hasOtherEntityAt(pos.x, pos.y, pos.z), false);
+
+    // With blockerRat still at startStopX+2 and endGuard at startStopX+3, the only empty
+    // tile in the 3-step window is startStopX+1, so Dash stops early there without ending on a creature.
+    const startStopX = pos.x;
+    world.setTerrain(startStopX + 1, pos.y, DUNGEON_TERRAIN.FLOOR);
+    world.setTerrain(startStopX + 2, pos.y, DUNGEON_TERRAIN.FLOOR);
+    world.setTerrain(startStopX + 3, pos.y, DUNGEON_TERRAIN.FLOOR);
+    const endGuard = spawnTestEnemy(session, "cave_rat", startStopX + 3, pos.y);
+    endGuard.getComponent(HealthComponent).current = 100;
+    endGuard.stunnedUntilTime = 999999;
+    assert.equal(session.executeSkillAction("dash", { dx: 1, dy: 0 }), true);
+    assert.equal(pos.x, startStopX + 1);
+    assert.equal(session.hasOtherEntityAt(pos.x, pos.y, pos.z), false);
+
+    // Long Stride subskill extends Dash distance to 4 tiles, passing right through BOTH creatures onto empty +4.
+    const exp = session.player.getComponent(ExperienceComponent);
+    exp.unspentSkillPoints = 1;
+    assert.equal(session.buySkill("long_stride"), true);
+    world.setTerrain(pos.x + 2, pos.y, DUNGEON_TERRAIN.FLOOR);
+    world.setTerrain(pos.x + 3, pos.y, DUNGEON_TERRAIN.FLOOR);
+    world.setTerrain(pos.x + 4, pos.y, DUNGEON_TERRAIN.FLOOR);
+    const strideStart = pos.x;
+    assert.equal(session.executeSkillAction("dash", { dx: 1, dy: 0 }), true);
+    assert.equal(pos.x, strideStart + 4);
+    assert.equal(session.hasOtherEntityAt(pos.x, pos.y, pos.z), false);
+
+    // Low Stamina (< 10) refuses cleanly without spending Stamina.
     resources.stamina = 9;
-    assert.equal(session.executeSkillAction("dash", { dx: 1, dy: 0 }), false);
+    assert.equal(session.executeSkillAction("dash", { dx: -1, dy: 0 }), false);
     assert.equal(resources.stamina, 9);
 });
 
@@ -949,4 +980,17 @@ test("Bull Rush requires open gap, pushes enemy to wall, scales with Strength, s
 
     // Stunned until wall impact time + 100 ticks (total 3 steps = 225 ticks from t0, stun ends at t0 + 225 + 100).
     assert.equal(dummy.stunnedUntilTime, t0 + 225 + 100);
+
+    // Bull Rush WITHOUT any enemy in path STILL activates, wastes Stamina, and charges straight to the wall.
+    for (let dx = -1; dx >= -3; dx--) {
+        world.setTerrain(pos.x + dx, pos.y, DUNGEON_TERRAIN.FLOOR);
+    }
+    world.setTerrain(pos.x - 4, pos.y, DUNGEON_TERRAIN.WALL);
+    resources.stamina = 30;
+    const rushStartTime = session.simulationClock.worldTime;
+    assert.equal(session.executeSkillAction("bull_rush", { dx: -1, dy: 0 }), true);
+    const rushElapsed = session.simulationClock.worldTime - rushStartTime;
+    assert.equal(rushElapsed, 300); // 4 * 75 ticks across 3 tiles + wall check
+    assert.equal(resources.stamina, 8); // 30 - 25 + 3 regen ticks (at t=300, 400, 500)
+    assert.equal(world.getTerrain(pos.x - 1, pos.y, pos.z), DUNGEON_TERRAIN.WALL);
 });
