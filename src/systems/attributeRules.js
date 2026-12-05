@@ -229,11 +229,26 @@ export function resolveMitigatedDamage({
 }
 
 /**
+ * Computes the Luck multiplier applied to out-of-combat HP regeneration tests:
+ * scales linearly from `1x` at Luck `0` to `2x` at Luck `1000`, then doubles
+ * every 10x order of magnitude (`4x` at `10000`, `8x` at `100000`, `2^(log10(L)-2)`).
+ *
+ * @param {number} [luck=0] - Actor Luck attribute.
+ * @returns {number} Non-clamped probability multiplier (`>= 1`).
+ */
+export function computeRegenLuckMultiplier(luck = 0) {
+    const safeLuck = Math.max(0, luck);
+    if (safeLuck <= 1000) {
+        return 1 + safeLuck / 1000;
+    }
+    return Math.pow(2, Math.log10(safeLuck) - 2);
+}
+
+/**
  * Computes the probability `[0, 0.99]` of passing extra HP regeneration test
  * `stepIndex` (`1` = 2nd HP, unlocked at `CON 2`), starting at `25% * (0.5^(stepIndex-1))`,
  * compounding `1%` relative reduction in failure difficulty every `5` CON ranks past
- * unlock (`0.99^(ranksPastUnlock / 5)`), and scaled subtly by Luck (`1.0x` at `0`,
- * `2.0x` at `1000`, logarithmic beyond `1000`).
+ * unlock (`0.99^(ranksPastUnlock / 5)`), and scaled by `computeRegenLuckMultiplier`.
  */
 export function getRegenStepSuccessChance(
     stepIndex,
@@ -250,11 +265,7 @@ export function getRegenStepSuccessChance(
     const difficultyMultiplier = Math.pow(0.99, ranksPastUnlock / 5);
     const chanceWithCon = 1 - (1 - baseSuccess) * difficultyMultiplier;
 
-    const safeLuck = Math.max(0, luck);
-    const luckMultiplier =
-        safeLuck <= 1000
-            ? 1 + safeLuck / 1000
-            : 2 + Math.log1p((safeLuck - 1000) / 1000);
+    const luckMultiplier = computeRegenLuckMultiplier(luck);
 
     return Math.min(0.99, Math.max(0, chanceWithCon * luckMultiplier));
 }

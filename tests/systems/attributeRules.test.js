@@ -18,6 +18,7 @@ import {
     computeDerivedAttributeStats,
     computeHitChance,
     resolveMitigatedDamage,
+    computeRegenLuckMultiplier,
     getRegenStepSuccessChance,
     rollOutOfCombatRegen,
 } from "../../src/systems/attributeRules.js";
@@ -153,9 +154,16 @@ test("Out-of-combat Constitution regen heals 0 at CON 0, 1 at CON 1, compounds 1
     const step1AtCon12 = getRegenStepSuccessChance(1, 12, 0);
     assert.ok(Math.abs(step1AtCon12 - (1 - 0.75 * 0.99 * 0.99)) < 1e-9);
 
-    // Luck 1000 doubles success chance (0.25 -> 0.50); Luck 3000 scales further smoothly.
+    // Luck doubles every decade from 1000 onward: 2x at 1000, 4x at 10000, 8x at 100000.
+    assert.ok(Math.abs(computeRegenLuckMultiplier(0) - 1) < 1e-9);
+    assert.ok(Math.abs(computeRegenLuckMultiplier(1000) - 2) < 1e-9);
+    assert.ok(Math.abs(computeRegenLuckMultiplier(10000) - 4) < 1e-9);
+    assert.ok(Math.abs(computeRegenLuckMultiplier(100000) - 8) < 1e-9);
+    assert.ok(Math.abs(computeRegenLuckMultiplier(1000000) - 16) < 1e-9);
+
     assert.ok(Math.abs(getRegenStepSuccessChance(1, 2, 1000) - 0.5) < 1e-9);
-    assert.ok(getRegenStepSuccessChance(1, 2, 3000) > 0.5);
+    assert.ok(Math.abs(getRegenStepSuccessChance(2, 3, 10000) - 0.5) < 1e-9);
+    assert.ok(Math.abs(getRegenStepSuccessChance(3, 4, 100000) - 0.5) < 1e-9);
 
     // Sequential stopping: roll=0.10 passes step 1 (0.25+) and step 2 (0.125+), fails step 3 (~0.0625) -> 3 HP.
     const healed = rollOutOfCombatRegen({
