@@ -433,3 +433,100 @@ test("InventoryPanel auto-equips empty Main -> Off Hand and opens comparison pro
         globalThis.document = previousDocument;
     }
 });
+
+test("ScreenController updates Stamina/Mana bars, desktop/mobile skill hotbars, and Creation Starting Skill badge", () => {
+    const previousDocument = globalThis.document;
+    const previousWindow = globalThis.window;
+    globalThis.window = {
+        innerWidth: 1280,
+        innerHeight: 800,
+        matchMedia: () => ({ matches: false, addEventListener() {} }),
+        addEventListener() {},
+        removeEventListener() {},
+    };
+    globalThis.document = {
+        createElement: (tag) => {
+            const el = createFakeElement(tag);
+            el.focus = () => {};
+            el.type = "";
+            el.value = "";
+            el.checked = false;
+            return el;
+        },
+    };
+
+    try {
+        const translator = new Translator({ locale: "en" });
+        const elements = {
+            gameUI: createFakeElement("div"),
+            status: createFakeElement("p"),
+            actionLogElement: createFakeElement("div"),
+            actionLogPanelElement: createFakeElement("section"),
+            actionLogEntries: createFakeElement("div"),
+            doorDirectionSelectorElement: createFakeElement("div"),
+            doorCollisionPopup: createFakeElement("section"),
+            doorPopupOpenButton: createFakeElement("button"),
+            dungeonNameElement: createFakeElement("span"),
+            dungeonLevelElement: createFakeElement("span"),
+            healthBarElement: createFakeElement("div"),
+            healthBarFill: createFakeElement("div"),
+            healthNumbersElement: createFakeElement("span"),
+            staminaBarElement: createFakeElement("div"),
+            staminaBarFill: createFakeElement("div"),
+            staminaNumbersElement: createFakeElement("span"),
+            manaBarElement: createFakeElement("div"),
+            manaBarFill: createFakeElement("div"),
+            manaNumbersElement: createFakeElement("span"),
+            skillHotbar: createFakeElement("div"),
+            desktopDashButton: createFakeElement("button"),
+            desktopChargeButton: createFakeElement("button"),
+            openSkillsMenuButton: createFakeElement("button"),
+            skillsSelectionBadge: createFakeElement("span"),
+            skillCreationScreen: createFakeElement("section"),
+            skillCreationBackButton: createFakeElement("button"),
+            skillCreationContent: createFakeElement("div"),
+        };
+        elements.doorCollisionPopup.hidden = true;
+        elements.doorPopupOpenButton.focus = () => {};
+
+        const controller = new ScreenController({ elements, translator });
+        assert.equal(elements.skillsSelectionBadge.textContent, "1 free skill");
+
+        // Open Character Creation -> Skills, pick "Iron Skin", verify config & badge.
+        elements.openSkillsMenuButton.click();
+        assert.equal(controller.currentScreen, GAME_SCREENS.SKILL_CREATION);
+        const ironSkinSelectBtn =
+            elements.skillCreationContent.children[1].children[1].children[0]
+                .children[1].children[1];
+        ironSkinSelectBtn.click();
+        assert.equal(elements.skillsSelectionBadge.textContent, "Iron Skin");
+        assert.deepEqual(controller.getCharacterConfig().startingSkills, [
+            "iron_skin",
+        ]);
+
+        // Update HUD with Stamina, Mana, and learned active skills.
+        controller.updateHUD(
+            { nameKey: "ui.dungeonDefaultName", level: 1 },
+            { current: 55, maximum: 60 },
+            null,
+            [],
+            { stamina: 15, maxStamina: 25, mana: 20, maxMana: 30 },
+            {
+                hasDash: true,
+                canDash: true,
+                hasBullRush: true,
+                canBullRush: false,
+            },
+        );
+        assert.equal(elements.staminaNumbersElement.textContent, "15 / 25");
+        assert.equal(elements.manaNumbersElement.textContent, "20 / 30");
+        assert.equal(elements.skillHotbar.hidden, false);
+        assert.equal(elements.desktopDashButton.hidden, false);
+        assert.equal(elements.desktopDashButton.disabled, false);
+        assert.equal(elements.desktopChargeButton.hidden, false);
+        assert.equal(elements.desktopChargeButton.disabled, true);
+    } finally {
+        globalThis.document = previousDocument;
+        globalThis.window = previousWindow;
+    }
+});

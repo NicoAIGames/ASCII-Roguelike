@@ -75,38 +75,43 @@ test("AttributeAllocationPanel handles balanced preset, reset, escalating costs,
             translator: new Translator(),
         });
 
-        // Default allocation sets all 8 attributes to 1 (0 points left).
+        // Default allocation sets all 9 attributes to 1 (0 points left).
         assert.equal(panel.getRemainingPoints(), 0);
         assert.equal(panel.getSummaryLabel(), "Allocated");
         assert.equal(panel.increase("strength"), false);
 
-        // Reset zeroes all 8 attributes and frees 8 points.
+        // Reset zeroes all 9 attributes and frees 9 points.
         resetButton.click();
-        assert.equal(panel.getRemainingPoints(), 8);
+        assert.equal(panel.getRemainingPoints(), 9);
         assert.equal(panel.getAttributes().constitution, 0);
+        assert.equal(panel.getAttributes().endurance, 0);
         assert.equal(panel.getAttributes().luck, 0);
-        assert.equal(panel.getSummaryLabel(), "8 pts left");
+        assert.equal(panel.getSummaryLabel(), "9 pts left");
 
-        // Specialize into Strength using stepped cost (1, 1, 2, 2 => total 6, 2 left).
+        // Specialize into Strength using stepped cost (1, 1, 2, 2 => total 6, 3 left).
         assert.equal(panel.increase("strength"), true); // rank 1 (cost 1)
         assert.equal(panel.increase("strength"), true); // rank 2 (cost 1)
         assert.equal(panel.increase("strength"), true); // rank 3 (cost 2)
         assert.equal(panel.increase("strength"), true); // rank 4 (cost 2)
-        assert.equal(panel.getRemainingPoints(), 2);
+        assert.equal(panel.getRemainingPoints(), 3);
 
-        // Cannot afford rank 5 (cost 3) with 2 points left.
+        // Cannot afford rank 5 + follow-ups beyond remaining points cleanly: cost of rank 5 is 3 -> remaining becomes 0.
+        assert.equal(panel.increase("strength"), true); // rank 5 (cost 3)
+        assert.equal(panel.getRemainingPoints(), 0);
         assert.equal(panel.increase("strength"), false);
-        assert.equal(panel.getAttributes().strength, 4);
+        assert.equal(panel.getAttributes().strength, 5);
 
-        // Decreasing refunds rank 4's cost (2) cleanly.
+        // Decreasing refunds rank 5 (3) then rank 4 (2).
         assert.equal(panel.decrease("strength"), true);
-        assert.equal(panel.getRemainingPoints(), 4);
+        assert.equal(panel.decrease("strength"), true);
+        assert.equal(panel.getRemainingPoints(), 5);
         assert.equal(panel.decrease("charisma"), false);
 
-        // Balanced preset restores [1,1,1,1,1,1,1,1].
+        // Balanced preset restores [1,1,1,1,1,1,1,1,1].
         balancedButton.click();
         assert.equal(panel.getRemainingPoints(), 0);
         assert.equal(panel.getAttributes().strength, 1);
+        assert.equal(panel.getAttributes().endurance, 1);
         assert.equal(panel.getAttributes().luck, 1);
     } finally {
         globalThis.document = previousDocument;

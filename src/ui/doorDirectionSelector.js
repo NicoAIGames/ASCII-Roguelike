@@ -81,23 +81,26 @@ export class DoorDirectionSelector {
         }
     }
 
-    /** Displays the directional selector configured for `"open_door"` or `"close_door"`. */
+    /** Displays the directional selector configured for doors or targeted skills. */
     open(action) {
-        if (action !== "open_door" && action !== "close_door") {
+        const labelMap = {
+            open_door: ["ui.doorSelectOpen", "Choose direction to open a door"],
+            close_door: [
+                "ui.doorSelectClose",
+                "Choose direction to close a door",
+            ],
+            dash: ["ui.dashSelectDir", "Choose direction to Dash"],
+            bull_rush: ["ui.chargeSelectDir", "Choose direction to Bull Rush"],
+        };
+        const config = labelMap[action];
+        if (!config) {
             throw new TypeError("Invalid door direction action.");
         }
 
         this.action = action;
         this.active = true;
 
-        const labelKey =
-            action === "open_door"
-                ? "ui.doorSelectOpen"
-                : "ui.doorSelectClose";
-        const fallbackLabel =
-            action === "open_door"
-                ? "Choose direction to open a door"
-                : "Choose direction to close a door";
+        const [labelKey, fallbackLabel] = config;
 
         this.element.setAttribute(
             "aria-label",

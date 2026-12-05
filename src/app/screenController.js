@@ -6,6 +6,7 @@ import { MobileMenuPanel } from "../ui/mobileMenuPanel.js";
 import { RunSummaryPanel } from "../ui/runSummaryPanel.js";
 import { AttributeAllocationPanel } from "../ui/attributeAllocationPanel.js";
 import { LevelUpPanel } from "../ui/levelUpPanel.js";
+import { SkillScreenPanel } from "../ui/skillScreenPanel.js";
 import { InventoryPanel } from "../ui/inventoryPanel.js";
 import { EquipmentPanel } from "../ui/equipmentPanel.js";
 import { PickupPanel } from "../ui/pickupPanel.js";
@@ -19,6 +20,7 @@ export const GAME_SCREENS = Object.freeze({
     RACE_CREATION: "race_creation",
     CLASS_CREATION: "class_creation",
     ATTRIBUTE_CREATION: "attribute_creation",
+    SKILL_CREATION: "skill_creation",
     GAMEPLAY: "gameplay",
     LEVEL_UP: "level_up",
     INVENTORY: "inventory",
@@ -47,6 +49,7 @@ export class ScreenController {
         this.lastRunSummary = null;
 
         this.pendingDoorAction = null;
+        this.pendingSkillAction = null;
         this.pendingCollisionDoor = null;
 
         this.onOpenDoorOption = null;
@@ -103,6 +106,15 @@ export class ScreenController {
                   balancedButton: elements.attributeBalancedButton,
                   translator,
                   onChange: () => this.refreshCreationBadges(),
+              })
+            : null;
+
+        this.skillCreationPanel = elements.skillCreationContent
+            ? new SkillScreenPanel({
+                  container: elements.skillCreationContent,
+                  mode: "creation",
+                  translator,
+                  onSelectStartingSkill: () => this.refreshCreationBadges(),
               })
             : null;
 
@@ -245,6 +257,8 @@ export class ScreenController {
                 descendButton: this.elements.mobileDescendButton,
                 ascendButton: this.elements.mobileAscendButton,
                 pickupButton: this.elements.mobilePickupButton,
+                dashButton: this.elements.mobileDashButton,
+                chargeButton: this.elements.mobileChargeButton,
                 translator: this.translator,
                 onDirection: (dx, dy) => {
                     const activeSession = this.session;
@@ -254,6 +268,27 @@ export class ScreenController {
                         activeWave?.isBusy() ||
                         this.isDoorPopupOpen()
                     ) {
+                        return;
+                    }
+
+                    if (this.pendingSkillAction) {
+                        const skillId = this.consumePendingSkillAction();
+                        if (skillId) {
+                            if (activeWave) {
+                                activeWave.runAction(() =>
+                                    activeSession.prepareUseSkill(skillId, {
+                                        dx,
+                                        dy,
+                                    }),
+                                );
+                            } else {
+                                activeSession.executeSkillAction(skillId, {
+                                    dx,
+                                    dy,
+                                });
+                                this.onRender?.();
+                            }
+                        }
                         return;
                     }
 
@@ -315,12 +350,29 @@ export class ScreenController {
                     if (this.pendingDoorAction === actionId) {
                         this.cancelDoorDirectionSelection();
                     } else {
+                        this.clearPendingSkillAction();
                         this.startDoorDirectionSelection(actionId);
+                    }
+                    this.onRender?.();
+                },
+                onToggleSkillAction: (skillId) => {
+                    if (!this.session || this.waveController?.isBusy()) return;
+
+                    if (this.pendingSkillAction === skillId) {
+                        this.cancelSkillDirectionSelection();
+                    } else {
+                        this.clearPendingDoorAction();
+                        this.startSkillDirectionSelection(skillId);
                     }
                     this.onRender?.();
                 },
                 onCancelDoor: () => {
                     this.cancelDoorDirectionSelection();
+                    this.onRender?.();
+                },
+                onCancelTargeting: () => {
+                    this.cancelDoorDirectionSelection();
+                    this.cancelSkillDirectionSelection();
                     this.onRender?.();
                 },
                 onChangeFloor: (direction) => {
@@ -335,6 +387,7 @@ export class ScreenController {
                     this.isGameplayScreen() &&
                     Boolean(this.session) &&
                     !this.pendingDoorAction &&
+                    !this.pendingSkillAction &&
                     !this.isDoorPopupOpen() &&
                     !this.session.hasVisibleEnemies() &&
                     !this.waveController?.activeWave?.slowActive,
@@ -450,9 +503,13 @@ export class ScreenController {
             openRaceMenuButton,
             openClassMenuButton,
             openAttributesMenuButton,
+            openSkillsMenuButton,
             raceSelectionBackButton,
             classSelectionBackButton,
             attributeAllocationBackButton,
+            skillCreationBackButton,
+            desktopDashButton,
+            desktopChargeButton,
         } = this.elements;
 
         startGameButton?.addEventListener("click", () => {
@@ -479,6 +536,12 @@ export class ScreenController {
             attributeAllocationBackButton?.focus();
         });
 
+        openSkillsMenuButton?.addEventListener("click", () => {
+            this.skillCreationPanel?.render(null);
+            this.setScreen(GAME_SCREENS.SKILL_CREATION);
+            skillCreationBackButton?.focus();
+        });
+
         raceSelectionBackButton?.addEventListener("click", () => {
             this.showCharacterCreation();
         });
@@ -489,6 +552,30 @@ export class ScreenController {
 
         attributeAllocationBackButton?.addEventListener("click", () => {
             this.showCharacterCreation();
+        });
+
+        skillCreationBackButton?.addEventListener("click", () => {
+            this.showCharacterCreation();
+        });
+
+        desktopDashButton?.addEventListener("click", () => {
+            if (!this.session || this.waveController?.isBusy()) return;
+            if (this.pendingSkillAction === "dash") {
+                this.cancelSkillDirectionSelection();
+            } else {
+                this.startSkillDirectionSelection("dash");
+            }
+            this.onRender?.();
+        });
+
+        desktopChargeButton?.addEventListener("click", () => {
+            if (!this.session || this.waveController?.isBusy()) return;
+            if (this.pendingSkillAction === "bull_rush") {
+                this.cancelSkillDirectionSelection();
+            } else {
+                this.startSkillDirectionSelection("bull_rush");
+            }
+            this.onRender?.();
         });
 
         startRunButton?.addEventListener("click", () => {
@@ -662,6 +749,9 @@ export class ScreenController {
             attributes: this.attributeAllocationPanel
                 ? this.attributeAllocationPanel.getAttributes()
                 : undefined,
+            startingSkills: this.skillCreationPanel
+                ? this.skillCreationPanel.getSelectedStartingSkills()
+                : [],
         };
     }
 
@@ -673,6 +763,13 @@ export class ScreenController {
         ) {
             this.elements.attributesSelectionBadge.textContent =
                 this.attributeAllocationPanel.getSummaryLabel();
+        }
+        if (
+            this.elements.skillsSelectionBadge &&
+            this.skillCreationPanel
+        ) {
+            this.elements.skillsSelectionBadge.textContent =
+                this.skillCreationPanel.getSummaryLabel();
         }
     }
 
@@ -686,6 +783,7 @@ export class ScreenController {
             raceSelectionScreen,
             classSelectionScreen,
             attributeAllocationScreen,
+            skillCreationScreen,
         } = this.elements;
 
         this.elements.gameUI.classList.toggle("menu-open", !isGameplay);
@@ -696,6 +794,7 @@ export class ScreenController {
             [GAME_SCREENS.RACE_CREATION, raceSelectionScreen],
             [GAME_SCREENS.CLASS_CREATION, classSelectionScreen],
             [GAME_SCREENS.ATTRIBUTE_CREATION, attributeAllocationScreen],
+            [GAME_SCREENS.SKILL_CREATION, skillCreationScreen],
         ];
 
         for (const [screenId, element] of staticScreens) {
@@ -757,6 +856,7 @@ export class ScreenController {
         this.lastRunSummary = null;
         this.closeDoorCollisionPopup();
         this.clearPendingDoorAction();
+        this.clearPendingSkillAction();
         this.actionLog.clear();
         if (this.elements.status) {
             this.elements.status.textContent = "";
@@ -767,6 +867,7 @@ export class ScreenController {
     showMainMenu() {
         this.closeDoorCollisionPopup();
         this.clearPendingDoorAction();
+        this.clearPendingSkillAction();
         this.setScreen(GAME_SCREENS.MAIN_MENU);
         this.elements.startGameButton?.focus();
     }
@@ -775,6 +876,7 @@ export class ScreenController {
     showCharacterCreation() {
         this.closeDoorCollisionPopup();
         this.clearPendingDoorAction();
+        this.clearPendingSkillAction();
         this.setScreen(GAME_SCREENS.CHARACTER_CREATION);
         this.elements.startRunButton?.focus();
     }
@@ -783,6 +885,7 @@ export class ScreenController {
     showRunSummary(summary) {
         this.closeDoorCollisionPopup();
         this.clearPendingDoorAction();
+        this.clearPendingSkillAction();
         this.lastRunSummary = summary;
         this.setScreen(GAME_SCREENS.RUN_SUMMARY);
     }
@@ -792,7 +895,8 @@ export class ScreenController {
         if (
             this.currentScreen === GAME_SCREENS.RACE_CREATION ||
             this.currentScreen === GAME_SCREENS.CLASS_CREATION ||
-            this.currentScreen === GAME_SCREENS.ATTRIBUTE_CREATION
+            this.currentScreen === GAME_SCREENS.ATTRIBUTE_CREATION ||
+            this.currentScreen === GAME_SCREENS.SKILL_CREATION
         ) {
             this.showCharacterCreation();
             return;
@@ -962,7 +1066,46 @@ export class ScreenController {
     /** Clears any pending door action and hides the directional selector. */
     clearPendingDoorAction() {
         this.pendingDoorAction = null;
-        this.doorDirectionSelector.close();
+        if (!this.pendingSkillAction) {
+            this.doorDirectionSelector.close();
+        }
+    }
+
+    /** Begins directional targeting for a learned active skill (`dash` or `bull_rush`). */
+    startSkillDirectionSelection(skillId) {
+        this.closeDoorCollisionPopup();
+        this.clearPendingDoorAction();
+        this.pendingSkillAction = skillId;
+        if (!this.viewportProfile.isMobile) {
+            this.doorDirectionSelector.open(skillId);
+        }
+    }
+
+    /** Clears any pending active-skill direction targeting. */
+    clearPendingSkillAction() {
+        this.pendingSkillAction = null;
+        if (!this.pendingDoorAction) {
+            this.doorDirectionSelector.close();
+        }
+    }
+
+    /** Cancels pending active-skill direction targeting. */
+    cancelSkillDirectionSelection() {
+        const hadPending = Boolean(this.pendingSkillAction);
+        this.clearPendingSkillAction();
+        if (hadPending) {
+            this.logMessage(
+                this.translator.t("log.doorCancelled"),
+                { category: "system" },
+            );
+        }
+    }
+
+    /** Returns and clears the queued active-skill ID after a direction is chosen. */
+    consumePendingSkillAction() {
+        const skillId = this.pendingSkillAction;
+        this.clearPendingSkillAction();
+        return skillId;
     }
 
     /** Cancels directional selection and logs the cancellation. */
@@ -1012,15 +1155,18 @@ export class ScreenController {
             ...contextActions,
             doorPopupOpen: this.isDoorPopupOpen(),
             pendingDoorAction: this.pendingDoorAction,
+            pendingSkillAction: this.pendingSkillAction,
         });
     }
 
-    /** Refreshes the HUD's dungeon title, floor level, health bar, level, XP, and ground loot notice. */
+    /** Refreshes the HUD's dungeon title, floor level, health/stamina/mana bars, level, XP, skills hotbar, and ground loot notice. */
     updateHUD(
         dungeonInfo,
         health,
         experience = null,
         groundItemsHere = [],
+        resources = null,
+        contextActions = null,
     ) {
         const {
             dungeonNameElement,
@@ -1028,6 +1174,15 @@ export class ScreenController {
             healthBarFill,
             healthNumbersElement,
             healthBarElement,
+            staminaBarElement,
+            staminaBarFill,
+            staminaNumbersElement,
+            manaBarElement,
+            manaBarFill,
+            manaNumbersElement,
+            skillHotbar,
+            desktopDashButton,
+            desktopChargeButton,
             playerLevelElement,
             xpBarElement,
             xpBarFill,
@@ -1052,6 +1207,63 @@ export class ScreenController {
         healthNumbersElement.textContent = `${health.current} / ${health.maximum}`;
         healthBarElement.setAttribute("aria-valuemax", health.maximum);
         healthBarElement.setAttribute("aria-valuenow", health.current);
+
+        if (resources) {
+            if (staminaBarFill && staminaNumbersElement) {
+                const staminaMax = Math.max(1, resources.maxStamina);
+                const staminaPct = Math.max(
+                    0,
+                    Math.min(100, (resources.stamina / staminaMax) * 100),
+                );
+                staminaBarFill.style.width = `${staminaPct}%`;
+                staminaNumbersElement.textContent = `${resources.stamina} / ${resources.maxStamina}`;
+                staminaBarElement?.setAttribute(
+                    "aria-valuemax",
+                    resources.maxStamina,
+                );
+                staminaBarElement?.setAttribute(
+                    "aria-valuenow",
+                    resources.stamina,
+                );
+            }
+            if (manaBarFill && manaNumbersElement) {
+                const manaMax = Math.max(1, resources.maxMana);
+                const manaPct = Math.max(
+                    0,
+                    Math.min(100, (resources.mana / manaMax) * 100),
+                );
+                manaBarFill.style.width = `${manaPct}%`;
+                manaNumbersElement.textContent = `${resources.mana} / ${resources.maxMana}`;
+                manaBarElement?.setAttribute("aria-valuemax", resources.maxMana);
+                manaBarElement?.setAttribute("aria-valuenow", resources.mana);
+            }
+        }
+
+        if (skillHotbar && contextActions) {
+            const hasDash = Boolean(contextActions.hasDash);
+            const hasBullRush = Boolean(contextActions.hasBullRush);
+            skillHotbar.hidden = !(hasDash || hasBullRush);
+            if (desktopDashButton) {
+                desktopDashButton.hidden = !hasDash;
+                desktopDashButton.disabled =
+                    !contextActions.canDash &&
+                    this.pendingSkillAction !== "dash";
+                desktopDashButton.classList.toggle(
+                    "active",
+                    this.pendingSkillAction === "dash",
+                );
+            }
+            if (desktopChargeButton) {
+                desktopChargeButton.hidden = !hasBullRush;
+                desktopChargeButton.disabled =
+                    !contextActions.canBullRush &&
+                    this.pendingSkillAction !== "bull_rush";
+                desktopChargeButton.classList.toggle(
+                    "active",
+                    this.pendingSkillAction === "bull_rush",
+                );
+            }
+        }
 
         if (experience) {
             const xpPercentage = Math.max(

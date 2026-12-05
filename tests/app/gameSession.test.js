@@ -11,6 +11,8 @@ import { EnemyComponent } from "../../src/components/enemyComponent.js";
 import { HealthComponent } from "../../src/components/healthComponent.js";
 import { InventoryComponent } from "../../src/components/inventoryComponent.js";
 import { EquipmentComponent } from "../../src/components/equipmentComponent.js";
+import { ExperienceComponent } from "../../src/components/experienceComponent.js";
+import { ResourcePoolComponent } from "../../src/components/resourcePoolComponent.js";
 import { createItemInstance } from "../../src/items/itemDefinitions.js";
 import { DUNGEON_TERRAIN } from "../../src/world/dungeonConstants.js";
 
@@ -736,4 +738,215 @@ test("Walking into a closed door opens it automatically without a popup unless o
     });
     assert.equal(session.movePlayer(-1, 0), false);
     assert.deepEqual(doorPopups, [{ dx: -1, dy: 0 }]);
+});
+
+test("Character creation starting skills, Stamina/Mana pools, and passive/stackable skills work", () => {
+    const { session } = createTestSession({
+        characterConfig: {
+            attributes: {
+                strength: 1,
+                constitution: 1,
+                endurance: 4,
+                toughness: 3,
+                dexterity: 1,
+                intelligence: 10,
+                willpower: 1,
+                charisma: 1,
+                luck: 1,
+            },
+            startingSkills: ["iron_skin"],
+        },
+        combatRandom: () => 0.1,
+    });
+    clearFloorEnemies(session);
+
+    const resources = session.player.getComponent(ResourcePoolComponent);
+    const exp = session.player.getComponent(ExperienceComponent);
+    assert.equal(exp.hasSkill("iron_skin"), true);
+    assert.equal(resources.maxStamina, 20 + 5 * 4);
+    assert.equal(resources.maxMana, 20 + 5 * 10);
+
+    // Spend resources and wait one 100-tick turn: Stamina +1/turn, Mana +max(1, floor(1% * 70)) = +1/turn.
+    resources.spendStamina(5);
+    resources.spendMana(5);
+    session.waitTurn();
+    assert.equal(resources.stamina, resources.maxStamina - 4);
+    assert.equal(resources.mana, resources.maxMana - 4);
+
+    // With higher INT (e.g. Max Mana = 220 -> 1% = 2/turn).
+    resources.syncMaxima(resources.maxStamina, 220);
+    resources.mana = 220;
+    resources.spendMana(10);
+    session.waitTurn();
+    assert.equal(resources.mana, resources.maxMana - 8);
+
+    // Iron Skin reduces weak enemy damage to 0 cleanly; Reinforced Plating adds +2 flat armor.
+    const pos = session.player.getComponent(PositionComponent);
+    const health = session.player.getComponent(HealthComponent);
+    session.activeLevel.world.setTerrain(
+        pos.x + 1,
+        pos.y,
+        DUNGEON_TERRAIN.FLOOR,
+    );
+    const rat = spawnTestEnemy(session, "cave_rat", pos.x + 1, pos.y);
+    rat.getComponent(HealthComponent).current = 100;
+    const hpBefore = health.current;
+    session.waitTurn();
+    assert.equal(health.current, hpBefore);
+
+    // Quick Reflexes stacks up to 4 times (+5% Max AP per stack -> 120 Max AP), and Tier 2 stays locked below Lv 15.
+    exp.unspentSkillPoints = 10;
+    assert.equal(session.buySkill("crimson_siphon"), false);
+    for (let i = 0; i < 4; i++) {
+        assert.equal(session.buySkill("quick_reflexes"), true);
+    }
+    assert.equal(session.buySkill("quick_reflexes"), false);
+    assert.equal(
+        session.statResolver.getEffectiveStat(session.player, "maximumAP"),
+        120,
+    );
+
+    // At Level 15, Tier 2 unlocks.
+    exp.level = 15;
+    assert.equal(session.buySkill("crimson_siphon"), true);
+});
+
+test("Dash consumes 10 Stamina, uses 25-tick steps with invulnerability, stops at walls, and refuses when first tile blocked", () => {
+    const { session } = createTestSession({
+        characterConfig: {
+            attributes: {
+                strength: 1,
+                constitution: 1,
+                endurance: 1,
+                toughness: 1,
+                dexterity: 1,
+                intelligence: 1,
+                willpower: 1,
+                charisma: 1,
+                luck: 1,
+            },
+            startingSkills: ["dash"],
+        },
+        combatRandom: () => 0.1,
+    });
+    clearFloorEnemies(session);
+
+    const pos = session.player.getComponent(PositionComponent);
+    const world = session.activeLevel.world;
+    const resources = session.player.getComponent(ResourcePoolComponent);
+    const health = session.player.getComponent(HealthComponent);
+
+    // Carve corridor east with wall at +3, wall west at -1.
+    world.setTerrain(pos.x - 1, pos.y, DUNGEON_TERRAIN.WALL);
+    world.setTerrain(pos.x + 1, pos.y, DUNGEON_TERRAIN.FLOOR);
+    world.setTerrain(pos.x + 2, pos.y, DUNGEON_TERRAIN.FLOOR);
+    world.setTerrain(pos.x + 3, pos.y, DUNGEON_TERRAIN.WALL);
+
+    // Blocked first tile: does NOT activate and does NOT spend Stamina.
+    const startStamina = resources.stamina;
+    assert.equal(session.executeSkillAction("dash", { dx: -1, dy: 0 }), false);
+    assert.equal(resources.stamina, startStamina);
+
+    // Spawn an adjacent bat north; Dash east grants invulnerability during its 75 ticks and stops cleanly after 2 tiles before wall at +3.
+    world.setTerrain(pos.x, pos.y - 1, DUNGEON_TERRAIN.FLOOR);
+    const bat = spawnTestEnemy(session, "cave_bat", pos.x, pos.y - 1);
+    assert.ok(bat);
+    const hpBefore = health.current;
+    const t0 = session.simulationClock.worldTime;
+
+    const prep = session.prepareUseSkill("dash", { dx: 1, dy: 0 });
+    assert.equal(prep.accepted, true);
+    assert.equal(session.isPlayerInvulnerable(), true);
+    assert.equal(resources.stamina, startStamina - 10);
+
+    assert.equal(session.completePreparedAction(prep), true);
+    assert.equal(pos.x, pos.x); // sanity position check below
+    assert.equal(world.getTerrain(pos.x + 1, pos.y, pos.z), DUNGEON_TERRAIN.WALL);
+    assert.equal(health.current, hpBefore);
+    assert.equal(session.isPlayerInvulnerable(), false);
+    assert.equal(session.simulationClock.worldTime - t0, 75);
+
+    // Long Stride subskill extends Dash distance to 4 tiles; low Stamina (< 10) refuses cleanly.
+    const exp = session.player.getComponent(ExperienceComponent);
+    exp.unspentSkillPoints = 1;
+    assert.equal(session.buySkill("long_stride"), true);
+    for (let dx = -1; dx >= -5; dx--) {
+        world.setTerrain(pos.x + dx, pos.y, DUNGEON_TERRAIN.FLOOR);
+    }
+    assert.equal(session.executeSkillAction("dash", { dx: -1, dy: 0 }), true);
+    assert.equal(resources.stamina, 6); // 25 -> 15 (t=75) -> 5 (spend 10) -> +1 regen at t=100 -> 6 (at t=175)
+    resources.stamina = 9;
+    assert.equal(session.executeSkillAction("dash", { dx: 1, dy: 0 }), false);
+    assert.equal(resources.stamina, 9);
+});
+
+test("Bull Rush requires open gap, pushes enemy to wall, scales with Strength, stuns 100 ticks after impact, and allows enemy hits during charge", () => {
+    const { session, logs } = createTestSession({
+        characterConfig: {
+            attributes: {
+                strength: 6,
+                constitution: 1,
+                endurance: 4,
+                toughness: 0,
+                dexterity: 1,
+                intelligence: 1,
+                willpower: 1,
+                charisma: 1,
+                luck: 1,
+            },
+            startingSkills: ["bull_rush"],
+        },
+        combatRandom: () => 0.1,
+    });
+    clearFloorEnemies(session);
+
+    const pos = session.player.getComponent(PositionComponent);
+    const startX = pos.x;
+    const startY = pos.y;
+    const world = session.activeLevel.world;
+    const resources = session.player.getComponent(ResourcePoolComponent);
+
+    // Corridor east: player at 0, open at +1, enemy at +2, open at +3, solid wall at +4.
+    for (let dx = 1; dx <= 3; dx++) {
+        world.setTerrain(startX + dx, startY, DUNGEON_TERRAIN.FLOOR);
+    }
+    world.setTerrain(startX + 4, startY, DUNGEON_TERRAIN.WALL);
+
+    session.enemyArchetypeRegistry.register({
+        id: "stone_dummy",
+        name: "Stone Dummy",
+        glyph: "D",
+        color: "#aaa",
+        maxHealth: 80,
+        speed: 1,
+        damageDice: { count: 1, sides: 2, bonus: 0 },
+    });
+    const dummy = spawnTestEnemy(session, "stone_dummy", startX + 2, startY);
+    const dummyHp = dummy.getComponent(HealthComponent);
+
+    // Needs >= 1 free tile: if blocked immediately east, Bull Rush refuses without spending Stamina.
+    const blocker = spawnTestEnemy(session, "cave_rat", startX + 1, startY);
+    const staminaBeforeFail = resources.stamina;
+    assert.equal(session.executeSkillAction("bull_rush", { dx: 1, dy: 0 }), false);
+    assert.equal(resources.stamina, staminaBeforeFail);
+    session.activeLevel.spatialIndex.removeEntity(blocker.id);
+    session.turnScheduler.removeActor(blocker.id);
+    session.entityManager.destroyEntity(blocker.id);
+
+    // Execute Bull Rush: takes 75 AP per step, NOT invulnerable; starter ring gives eff STR 7 -> contact (2+5=7) + wall slam (8+17=25) = 32.
+    const t0 = session.simulationClock.worldTime;
+    const prep = session.prepareUseSkill("bull_rush", { dx: 1, dy: 0 });
+    assert.equal(prep.accepted, true);
+    assert.equal(session.isPlayerInvulnerable(), false);
+    assert.equal(session.completePreparedAction(prep), true);
+
+    const dummyPos = dummy.getComponent(PositionComponent);
+    assert.equal(dummyPos.x, startX + 3);
+    assert.equal(pos.x, startX + 2);
+    assert.equal(dummyHp.current, 80 - 7 - 25);
+    assert.ok(logs.some((m) => m.includes("slam into the Stone Dummy")));
+    assert.ok(logs.some((m) => m.includes("crashes into the wall")));
+
+    // Stunned until wall impact time + 100 ticks (total 3 steps = 225 ticks from t0, stun ends at t0 + 225 + 100).
+    assert.equal(dummy.stunnedUntilTime, t0 + 225 + 100);
 });

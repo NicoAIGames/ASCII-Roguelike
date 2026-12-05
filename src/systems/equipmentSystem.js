@@ -4,6 +4,7 @@ import { StatModifierComponent } from "../components/statModifierComponent.js";
 import { CombatStatsComponent } from "../components/combatStatsComponent.js";
 import { AttributeComponent } from "../components/attributeComponent.js";
 import { HealthComponent } from "../components/healthComponent.js";
+import { ResourcePoolComponent } from "../components/resourcePoolComponent.js";
 import { EnemyComponent } from "../components/enemyComponent.js";
 
 const EQUIP_MODIFIER_PREFIX = "equip:";
@@ -83,11 +84,15 @@ export class EquipmentSystem {
             !entity.hasComponent(EnemyComponent) &&
             this.statResolver
         ) {
+            const derived = this.statResolver.getDerivedCombatStats(entity);
             const health = entity.getComponent(HealthComponent);
             if (health) {
-                const derived = this.statResolver.getDerivedCombatStats(entity);
                 health.maximum = derived.maxHealth;
                 health.current = Math.min(health.current, health.maximum);
+            }
+            const resources = entity.getComponent(ResourcePoolComponent);
+            if (resources) {
+                resources.syncMaxima(derived.maxStamina, derived.maxMana);
             }
         }
     }

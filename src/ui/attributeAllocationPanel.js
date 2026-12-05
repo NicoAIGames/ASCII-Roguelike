@@ -17,7 +17,13 @@ const ATTRIBUTE_META = Object.freeze({
         labelKey: "attr.constitution",
         fallbackLabel: "Constitution",
         descKey: "attr.constitutionDesc",
-        fallbackDesc: "Max HP (10 + 5×CON), regen & poison resist",
+        fallbackDesc: "Max HP (50 + 10×CON) & out-of-combat HP regen",
+    },
+    endurance: {
+        labelKey: "attr.endurance",
+        fallbackLabel: "Endurance",
+        descKey: "attr.enduranceDesc",
+        fallbackDesc: "Max Stamina (20 + 5×END) & poison/fatigue resist",
     },
     toughness: {
         labelKey: "attr.toughness",
@@ -284,6 +290,14 @@ export class AttributeAllocationPanel {
             {
                 label: this.t("ui.hp", "HP"),
                 value: String(derived.maxHealth),
+            },
+            {
+                label: this.t("ui.stamina", "STA"),
+                value: String(derived.maxStamina),
+            },
+            {
+                label: this.t("ui.mana", "MP"),
+                value: String(derived.maxMana),
             },
             {
                 label: this.t("ui.previewMelee", "Melee Dmg"),

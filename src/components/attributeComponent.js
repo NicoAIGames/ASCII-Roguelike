@@ -3,6 +3,7 @@ import { Component } from "../ecs/component.js";
 export const ATTRIBUTE_IDS = Object.freeze([
     "strength",
     "constitution",
+    "endurance",
     "toughness",
     "dexterity",
     "intelligence",
@@ -21,7 +22,7 @@ function validateAttributeValue(value, name) {
 
 /**
  * Stores uncapped core character attributes (`strength`, `constitution`,
- * `toughness`, `dexterity`, `intelligence`, `willpower`, `charisma`, `luck`).
+ * `endurance`, `toughness`, `dexterity`, `intelligence`, `willpower`, `charisma`, `luck`).
  */
 export class AttributeComponent extends Component {
     /**
@@ -58,7 +59,7 @@ export class AttributeComponent extends Component {
         return this;
     }
 
-    /** Returns a plain object snapshot of all 7 base attributes. */
+    /** Returns a plain object snapshot of all base attributes. */
     getAll() {
         const snapshot = {};
         for (const id of ATTRIBUTE_IDS) {

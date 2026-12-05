@@ -172,6 +172,26 @@ export class StatResolver {
                     ),
                 ),
             ),
+            maxStamina: Math.max(
+                1,
+                Math.round(
+                    this.getEffectiveValue(
+                        entity,
+                        "maxStamina",
+                        derived.maxStamina,
+                    ),
+                ),
+            ),
+            maxMana: Math.max(
+                1,
+                Math.round(
+                    this.getEffectiveValue(
+                        entity,
+                        "maxMana",
+                        derived.maxMana,
+                    ),
+                ),
+            ),
             carryCapacity: this.getEffectiveValue(
                 entity,
                 "carryCapacity",

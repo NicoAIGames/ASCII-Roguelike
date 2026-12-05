@@ -16,6 +16,7 @@ export const REGEN_TICK_INTERVAL_TICKS = 500;
 export const DEFAULT_PLAYER_BASE_ATTRIBUTES = Object.freeze({
     strength: 1,
     constitution: 2,
+    endurance: 1,
     toughness: 1,
     dexterity: 1,
     intelligence: 1,
@@ -23,6 +24,8 @@ export const DEFAULT_PLAYER_BASE_ATTRIBUTES = Object.freeze({
     charisma: 1,
     luck: 1,
 });
+
+export const RESOURCE_TURN_TICKS = 100;
 
 export const PLACEHOLDER_SKILLS = Object.freeze([
     {
@@ -278,6 +281,7 @@ export function computeDerivedAttributeStats(
 ) {
     const str = Math.max(0, attributes.strength ?? 0);
     const con = Math.max(0, attributes.constitution ?? 0);
+    const end = Math.max(0, attributes.endurance ?? 0);
     const tou = Math.max(0, attributes.toughness ?? 0);
     const dex = Math.max(0, attributes.dexterity ?? 0);
     const int = Math.max(0, attributes.intelligence ?? 0);
@@ -286,6 +290,8 @@ export function computeDerivedAttributeStats(
     const lck = Math.max(0, attributes.luck ?? 0);
 
     const maxHealth = Math.max(1, Math.round(50 + 10 * con));
+    const maxStamina = Math.max(1, Math.round(20 + 5 * end));
+    const maxMana = Math.max(1, Math.round(20 + 5 * int));
     const regenDelayTurns = con <= 0 ? null : Math.max(1, 11 - Math.floor(con));
     const regenAmount =
         con <= 0 ? 0 : 1 + Math.floor(Math.max(0, con - 10) / 5);
@@ -294,6 +300,8 @@ export function computeDerivedAttributeStats(
 
     return {
         maxHealth,
+        maxStamina,
+        maxMana,
         carryCapacity: 50 + 15 * str,
         meleeDamageBonus: str * meleeStrengthScale,
         baseFlatArmor: Math.floor((tou + 1) / 2),
@@ -303,9 +311,8 @@ export function computeDerivedAttributeStats(
         evasion: dex * 2,
         speedBonus: (dex - 1) * 0.025,
         stealth: dex * 2,
-        maxMana: 10 * int,
         magicPowerBonus: int,
-        poisonResistance: computeDiminishingResistance(con, 20, 0.9),
+        poisonResistance: computeDiminishingResistance(end, 20, 0.9),
         mentalResistance: computeDiminishingResistance(wil, 20, 0.9),
         crowdControlResistance: computeDiminishingResistance(wil, 20, 0.9),
         instantDeathResistance: computeDiminishingResistance(wil, 25, 0.85),

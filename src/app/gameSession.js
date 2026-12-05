@@ -9,6 +9,7 @@ import { SpeedComponent } from "../components/speedComponent.js";
 import { ActionPointComponent } from "../components/actionPointComponent.js";
 import { AttributeComponent } from "../components/attributeComponent.js";
 import { ExperienceComponent } from "../components/experienceComponent.js";
+import { ResourcePoolComponent } from "../components/resourcePoolComponent.js";
 import { StatModifierComponent } from "../components/statModifierComponent.js";
 import { InventoryComponent } from "../components/inventoryComponent.js";
 import { EquipmentComponent } from "../components/equipmentComponent.js";
@@ -16,7 +17,9 @@ import { PlayerActionSystem } from "../systems/playerActionSystem.js";
 import { EnemyFactory } from "../systems/enemyFactory.js";
 import { StatResolver } from "../systems/statResolver.js";
 import { EquipmentSystem } from "../systems/equipmentSystem.js";
+import { SkillSystem } from "../systems/skillSystem.js";
 import { LootSystem, extractEntityHeldItems } from "../systems/lootSystem.js";
+import { getSkillDefinition } from "../skills/skillDefinitions.js";
 import { EQUIPMENT_SLOT_MAP } from "../items/equipmentSlots.js";
 import {
     createItemInstance,
@@ -24,9 +27,11 @@ import {
 } from "../items/itemDefinitions.js";
 import {
     DEFAULT_PLAYER_BASE_ATTRIBUTES,
-    PLACEHOLDER_SKILLS,
     REGEN_OUT_OF_COMBAT_TICKS,
     REGEN_TICK_INTERVAL_TICKS,
+    RESOURCE_TURN_TICKS,
+    computeHitChance,
+    resolveMitigatedDamage,
     rollOutOfCombatRegen,
 } from "../systems/attributeRules.js";
 import { ActionTimingResolver } from "../systems/actionTimingResolver.js";
@@ -102,8 +107,11 @@ export class GameSession {
         this.turnScheduler = new TurnScheduler();
         this.lastCombatWorldTime = 0;
         this.nextRegenCheckTime = REGEN_OUT_OF_COMBAT_TICKS;
+        this.nextResourceTickTime = RESOURCE_TURN_TICKS;
+        this.activeSkillExecution = null;
         this.statResolver = new StatResolver();
         this.equipmentSystem = new EquipmentSystem(this.statResolver);
+        this.skillSystem = new SkillSystem(this.statResolver);
         this.lootSystem = new LootSystem(this.equipmentSystem);
         this.timingResolver = new ActionTimingResolver(
             this.statResolver,
@@ -172,7 +180,12 @@ export class GameSession {
             ? this.characterConfig.attributes
             : DEFAULT_PLAYER_BASE_ATTRIBUTES;
         this.player.addComponent(new AttributeComponent(initialAttributes));
-        this.player.addComponent(new ExperienceComponent());
+        const startingSkills = Array.isArray(this.characterConfig.startingSkills)
+            ? this.characterConfig.startingSkills
+            : [];
+        this.player.addComponent(
+            new ExperienceComponent({ purchasedSkills: startingSkills }),
+        );
         this.player.addComponent(new StatModifierComponent());
         this.player.addComponent(new InventoryComponent());
         this.player.addComponent(new EquipmentComponent());
@@ -186,6 +199,7 @@ export class GameSession {
         );
 
         this.applyStarterLoadout();
+        this.skillSystem.syncSkillModifiers(this.player);
 
         const derivedPlayerStats =
             this.statResolver.getDerivedCombatStats(this.player);
@@ -194,6 +208,14 @@ export class GameSession {
                 derivedPlayerStats.maxHealth,
                 derivedPlayerStats.maxHealth,
             ),
+        );
+        this.player.addComponent(
+            new ResourcePoolComponent({
+                stamina: derivedPlayerStats.maxStamina,
+                maxStamina: derivedPlayerStats.maxStamina,
+                mana: derivedPlayerStats.maxMana,
+                maxMana: derivedPlayerStats.maxMana,
+            }),
         );
 
         firstLevel.spatialIndex.addEntity(this.player);
@@ -479,10 +501,18 @@ export class GameSession {
             combatRandom: this.combatRandom,
             lootAccess: this.buildLootAccess(level),
             player: this.player,
-            isPlayerInvulnerable: () => this.devState.invulnerable,
+            isPlayerInvulnerable: () => this.isPlayerInvulnerable(),
             eventBus: this.eventBus,
             perceptionRange: PLAYER_VISION_RANGE,
         });
+    }
+
+    /** Returns true when player damage is blocked (dev mode or Dash i-frames). */
+    isPlayerInvulnerable() {
+        return (
+            this.devState.invulnerable ||
+            Boolean(this.activeSkillExecution?.invulnerable)
+        );
     }
 
     /** Registers all unscheduled active enemies on `level` at `startTime`. */
@@ -772,10 +802,19 @@ export class GameSession {
         attrs.setAttribute(attributeId, nextRank);
 
         const health = this.player.getComponent(HealthComponent);
+        const resources = this.player.getComponent(ResourcePoolComponent);
         const derived = this.statResolver.getDerivedCombatStats(this.player);
         const maxDelta = Math.max(0, derived.maxHealth - health.maximum);
         health.maximum = derived.maxHealth;
         health.current = Math.min(health.maximum, health.current + maxDelta);
+
+        if (resources) {
+            const stamDelta = Math.max(0, derived.maxStamina - resources.maxStamina);
+            const manaDelta = Math.max(0, derived.maxMana - resources.maxMana);
+            resources.syncMaxima(derived.maxStamina, derived.maxMana);
+            resources.restoreStamina(stamDelta);
+            resources.restoreMana(manaDelta);
+        }
 
         const attrLabel = this.t(`attr.${attributeId}`);
         this.log(
@@ -787,19 +826,36 @@ export class GameSession {
         return true;
     }
 
-    /** Spends 1 skill point on an unimplemented placeholder skill entry. */
+    /** Spends 1 skill point to learn `skillId` (respecting tier lock, parent skill, & stacks). */
     buySkill(skillId) {
         if (!this.isPlayerAlive()) return false;
 
-        const skillDef = PLACEHOLDER_SKILLS.find((s) => s.id === skillId);
-        if (!skillDef) return false;
-
-        const exp = this.player.getComponent(ExperienceComponent);
-        if (!exp || !exp.spendSkillPoint(skillId)) return false;
+        const outcome = this.skillSystem.learnSkill(this.player, skillId);
+        if (!outcome.success) {
+            if (outcome.reason === "tier_locked") {
+                const def = getSkillDefinition(skillId);
+                this.log(
+                    "log.skillTierLocked",
+                    {
+                        skill: def?.name ?? skillId,
+                        level: outcome.requiredLevel,
+                    },
+                    { category: "progression" },
+                );
+            } else if (outcome.reason === "missing_parent_skill") {
+                const parent = getSkillDefinition(outcome.parentSkillId);
+                this.log(
+                    "log.skillMissingParent",
+                    { parent: parent?.name ?? outcome.parentSkillId },
+                    { category: "progression" },
+                );
+            }
+            return false;
+        }
 
         this.log(
             "log.skillLearned",
-            { skill: this.t(skillDef.nameKey) },
+            { skill: outcome.skill.name },
             { category: "progression" },
         );
         return true;
@@ -845,6 +901,12 @@ export class GameSession {
             this.activeContext.spatialIndex.getPosition(enemy.id) === null
         ) {
             this.turnScheduler.removeActor(enemy?.id);
+            return { notable: false };
+        }
+
+        // Stunned enemies lose turns until `stunnedUntilTime`.
+        if (enemy.stunnedUntilTime && eventTime < enemy.stunnedUntilTime) {
+            this.turnScheduler.scheduleActor(enemy.id, enemy.stunnedUntilTime);
             return { notable: false };
         }
 
@@ -1006,6 +1068,15 @@ export class GameSession {
         return healed;
     }
 
+    /** Recovers 1 Stamina and max(1, floor(1% maxMana)) per 100-tick turn. */
+    regeneratePlayerResources() {
+        const resources = this.player.getComponent(ResourcePoolComponent);
+        if (!resources || !this.isPlayerAlive()) return;
+        resources.restoreStamina(1);
+        const manaPerTurn = Math.max(1, Math.floor(resources.maxMana * 0.01));
+        resources.restoreMana(manaPerTurn);
+    }
+
     /** Advances ongoing floor processes to `worldTime` and tracks player HP loss. */
     stepWorldProcessesAt(worldTime) {
         const health = this.player.getComponent(HealthComponent);
@@ -1026,6 +1097,11 @@ export class GameSession {
                 worldTime,
             );
             return true;
+        }
+
+        while (worldTime >= this.nextResourceTickTime) {
+            this.nextResourceTickTime += RESOURCE_TURN_TICKS;
+            this.regeneratePlayerResources();
         }
 
         if (hpLost > 0 || this.hasVisibleEnemies()) {
@@ -1090,6 +1166,11 @@ export class GameSession {
                 }
 
                 if (
+                    event.entityId === this.player.id &&
+                    event.payload?.skillStep
+                ) {
+                    this.resolvePendingSkillStep(event.time, event.payload);
+                } else if (
                     event.entityId === this.player.id &&
                     event.payload?.actionId
                 ) {
@@ -1463,6 +1544,431 @@ export class GameSession {
         return this.schedulePlayerRecovery(result);
     }
 
+    /** Returns true if `(x, y, z)` is walkable terrain and free of occupying entities. */
+    isTileWalkableAndEmpty(x, y, z) {
+        const world = this.activeContext.spatialIndex.world;
+        if (!world.isInBounds(x, y, z)) return false;
+        const terrain = this.terrainRegistry.get(world.getTerrain(x, y, z));
+        if (!terrain?.movement?.walkable) return false;
+        return this.activeContext.spatialIndex.getEntitiesAt(x, y, z).length === 0;
+    }
+
+    /** Applies mitigated skill damage directly to an enemy and handles defeat/drops/XP. */
+    applySkillHitToEnemy(target, rawDamage, worldTime = this.simulationClock.worldTime) {
+        if (!target || !target.active) {
+            return { hit: false, damage: 0, defeated: false };
+        }
+        const targetHealth = target.getComponent(HealthComponent);
+        const targetPos = target.getComponent(PositionComponent);
+        if (!targetHealth || !targetHealth.isAlive) {
+            return { hit: false, damage: 0, defeated: false };
+        }
+
+        const targetCombat = this.statResolver.getDerivedCombatStats(target);
+        const mitigated = resolveMitigatedDamage({
+            rawDamage,
+            flatArmor: targetCombat.flatArmor,
+            percentArmor: targetCombat.percentArmor,
+            minDamageOnHit: targetCombat.minDamageOnHit,
+        });
+        const damage = Math.min(mitigated, targetHealth.current);
+        targetHealth.current -= damage;
+        if (damage > 0) {
+            this.runStats.damageDealt += damage;
+        }
+
+        const enemyComp = target.getComponent(EnemyComponent);
+        const targetName =
+            this.enemyArchetypeRegistry.get(enemyComp?.getArchetypeId())?.name ??
+            target.name;
+        const defeated = !targetHealth.isAlive;
+
+        if (defeated && enemyComp) {
+            const targetDrops = extractEntityHeldItems(target);
+            const xpReward = enemyComp.xpReward ?? 0;
+            const posSnap = targetPos
+                ? { x: targetPos.x, y: targetPos.y, z: targetPos.z }
+                : null;
+            this.activeContext.spatialIndex.removeEntity(target.id);
+            this.entityManager.destroyEntity(target.id);
+            this.turnScheduler.removeActor(target.id);
+            this.runStats.enemiesDefeated += 1;
+            this.log(
+                "log.combatDefeatEnemy",
+                { target: targetName },
+                { category: "combat", worldTime },
+            );
+            this.handleEnemyLootDrops(targetDrops, posSnap, targetName, {
+                enemyDifficulty: xpReward ? Math.max(1, xpReward / 15) : 1,
+            });
+            this.awardXp(xpReward);
+        }
+
+        return { hit: true, damage, defeated, targetName };
+    }
+
+    /**
+     * Validates, spends Stamina cleanly, and initiates active timed multi-step skills
+     * (`"dash"` or `"bull_rush"`). Refuses without spending resources if blocked.
+     */
+    prepareUseSkill(skillId, { dx = 0, dy = 0 } = {}) {
+        if (!this.isWaitingForPlayerInput()) {
+            return { accepted: false };
+        }
+        if (
+            !Number.isInteger(dx) ||
+            !Number.isInteger(dy) ||
+            Math.abs(dx) > 1 ||
+            Math.abs(dy) > 1 ||
+            (dx === 0 && dy === 0)
+        ) {
+            return { accepted: false };
+        }
+
+        const exp = this.player.getComponent(ExperienceComponent);
+        const resources = this.player.getComponent(ResourcePoolComponent);
+        const def = getSkillDefinition(skillId);
+        if (!exp || !resources || !def || !exp.hasSkill(skillId)) {
+            return { accepted: false };
+        }
+
+        const cost = def.resourceCost ?? 0;
+        if (def.resource === "stamina" && !resources.hasStamina(cost)) {
+            this.log("log.skillNotEnoughStamina", { cost }, { category: "combat" });
+            return { accepted: false };
+        }
+
+        const pos = this.player.getComponent(PositionComponent);
+        const now = this.simulationClock.worldTime;
+
+        if (skillId === "dash") {
+            const firstX = pos.x + dx;
+            const firstY = pos.y + dy;
+            if (!this.isTileWalkableAndEmpty(firstX, firstY, pos.z)) {
+                this.log("log.skillBlocked", {}, { category: "movement" });
+                return { accepted: false };
+            }
+
+            resources.spendStamina(cost);
+            const totalSteps = exp.hasSkill("long_stride") ? 4 : 3;
+            const stepTicks = this.timingResolver.resolve(this.player, {
+                actionCost: 25,
+                executionDelay: 0,
+            }).recoveryTime;
+
+            this.activeSkillExecution = {
+                type: "dash",
+                dx,
+                dy,
+                remainingSteps: totalSteps,
+                invulnerable: true,
+                uncancellable: true,
+            };
+            this.runStats.turnsTaken += 1;
+            this.log("log.dashUsed", {}, { category: "movement" });
+
+            this.turnScheduler.schedulePendingAction(
+                this.player.id,
+                now + stepTicks,
+                0,
+                { skillStep: "dash", stepTicks },
+            );
+
+            return {
+                accepted: true,
+                targetTime: now + stepTicks * totalSteps,
+                slowRecommended: this.hasVisibleEnemies(),
+            };
+        }
+
+        if (skillId === "bull_rush") {
+            // Step 1 must be open (need at least one free tile between player and enemy).
+            const firstX = pos.x + dx;
+            const firstY = pos.y + dy;
+            if (!this.isTileWalkableAndEmpty(firstX, firstY, pos.z)) {
+                this.log("log.chargeNoTarget", {}, { category: "combat" });
+                return { accepted: false };
+            }
+
+            // Trace straight along (dx, dy) looking for the first enemy after >= 1 open tiles.
+            const world = this.activeContext.spatialIndex.world;
+            let scanX = firstX + dx;
+            let scanY = firstY + dy;
+            let foundEnemy = null;
+
+            while (world.isInBounds(scanX, scanY, pos.z)) {
+                const terrain = this.terrainRegistry.get(
+                    world.getTerrain(scanX, scanY, pos.z),
+                );
+                if (!terrain?.movement?.walkable) break;
+
+                const occupantIds = this.activeContext.spatialIndex.getEntitiesAt(
+                    scanX,
+                    scanY,
+                    pos.z,
+                );
+                if (occupantIds.length > 0) {
+                    const candidate = this.entityManager.getEntity(occupantIds[0]);
+                    if (candidate?.hasComponent(EnemyComponent)) {
+                        foundEnemy = candidate;
+                    }
+                    break;
+                }
+
+                scanX += dx;
+                scanY += dy;
+            }
+
+            if (!foundEnemy) {
+                this.log("log.chargeNoTarget", {}, { category: "combat" });
+                return { accepted: false };
+            }
+
+            resources.spendStamina(cost);
+            this.recordPlayerCombatActivity(now);
+
+            const stepTicks = this.timingResolver.resolve(this.player, {
+                actionCost: 75,
+                executionDelay: 0,
+            }).recoveryTime;
+
+            this.activeSkillExecution = {
+                type: "bull_rush",
+                dx,
+                dy,
+                targetId: foundEnemy.id,
+                phase: "approach",
+                invulnerable: false,
+                uncancellable: true,
+            };
+            this.runStats.turnsTaken += 1;
+
+            this.turnScheduler.schedulePendingAction(
+                this.player.id,
+                now + stepTicks,
+                0,
+                { skillStep: "bull_rush", stepTicks },
+            );
+
+            return {
+                accepted: true,
+                targetTime: now + stepTicks,
+                slowRecommended: this.hasVisibleEnemies(),
+            };
+        }
+
+        return { accepted: false };
+    }
+
+    /** Executes an active skill synchronously until completion (for instant mode & tests). */
+    executeSkillAction(skillId, parameters = {}) {
+        return this.completePreparedAction(
+            this.prepareUseSkill(skillId, parameters),
+        );
+    }
+
+    /** Resolves one scheduled multi-step increment for an active skill (`dash` or `bull_rush`). */
+    resolvePendingSkillStep(eventTime, payload) {
+        if (!this.activeSkillExecution) {
+            this.turnScheduler.scheduleActor(this.player.id, eventTime);
+            return;
+        }
+
+        if (this.activeSkillExecution.type === "dash") {
+            this.resolveDashStep(eventTime, payload);
+            return;
+        }
+
+        if (this.activeSkillExecution.type === "bull_rush") {
+            this.resolveChargeStep(eventTime, payload);
+            return;
+        }
+
+        this.activeSkillExecution = null;
+        this.turnScheduler.scheduleActor(this.player.id, eventTime);
+    }
+
+    resolveDashStep(eventTime, payload) {
+        const exec = this.activeSkillExecution;
+        const pos = this.player.getComponent(PositionComponent);
+        const nextX = pos.x + exec.dx;
+        const nextY = pos.y + exec.dy;
+
+        if (!this.isTileWalkableAndEmpty(nextX, nextY, pos.z)) {
+            this.activeSkillExecution = null;
+            this.turnScheduler.scheduleActor(this.player.id, eventTime);
+            return;
+        }
+
+        this.activeContext.movementSystem.moveEntity(
+            this.player.id,
+            exec.dx,
+            exec.dy,
+        );
+        this.updatePlayerVisibility();
+        exec.remainingSteps -= 1;
+
+        if (exec.remainingSteps <= 0) {
+            this.activeSkillExecution = null;
+            this.turnScheduler.scheduleActor(this.player.id, eventTime);
+            return;
+        }
+
+        this.turnScheduler.schedulePendingAction(
+            this.player.id,
+            eventTime + payload.stepTicks,
+            0,
+            payload,
+        );
+    }
+
+    resolveChargeStep(eventTime, payload) {
+        const exec = this.activeSkillExecution;
+        const finishCharge = (nextTurnAt = eventTime) => {
+            this.activeSkillExecution = null;
+            this.turnScheduler.scheduleActor(this.player.id, nextTurnAt);
+        };
+
+        // Player stun interrupts Charge cleanly.
+        if (
+            this.player.stunnedUntilTime &&
+            eventTime < this.player.stunnedUntilTime
+        ) {
+            this.log("log.chargeInterrupted", {}, { category: "combat", worldTime: eventTime });
+            finishCharge(this.player.stunnedUntilTime);
+            return;
+        }
+
+        const target = this.entityManager.getEntity(exec.targetId);
+        const targetHealth = target?.getComponent(HealthComponent);
+        const targetPos = target?.getComponent(PositionComponent);
+        if (!target || !target.active || !targetHealth?.isAlive || !targetPos) {
+            finishCharge(eventTime);
+            return;
+        }
+
+        const str =
+            this.statResolver.getEffectiveAttributes(this.player).strength ?? 0;
+        const exp = this.player.getComponent(ExperienceComponent);
+        const wallBoost = exp?.hasSkill("crushing_impact") ? 1.5 : 1;
+        const playerPos = this.player.getComponent(PositionComponent);
+        this.recordPlayerCombatActivity(eventTime);
+
+        const slamAgainstWall = () => {
+            const wallRaw = Math.round(
+                (8 + Math.floor(str * 2.5)) * wallBoost,
+            );
+            const wallHit = this.applySkillHitToEnemy(target, wallRaw, eventTime);
+            if (!wallHit.defeated && target.active) {
+                target.stunnedUntilTime = eventTime + 100;
+                this.log(
+                    "log.chargeWallSlam",
+                    { target: wallHit.targetName, damage: wallHit.damage },
+                    { category: "combat", worldTime: eventTime },
+                );
+            }
+            finishCharge(eventTime);
+        };
+
+        if (exec.phase === "approach") {
+            const nextX = playerPos.x + exec.dx;
+            const nextY = playerPos.y + exec.dy;
+
+            if (nextX === targetPos.x && nextY === targetPos.y) {
+                const contactRaw = 2 + Math.floor(str * 0.8);
+                const contactHit = this.applySkillHitToEnemy(
+                    target,
+                    contactRaw,
+                    eventTime,
+                );
+                if (contactHit.defeated) {
+                    finishCharge(eventTime);
+                    return;
+                }
+                this.log(
+                    "log.chargeContact",
+                    { target: contactHit.targetName, damage: contactHit.damage },
+                    { category: "combat", worldTime: eventTime },
+                );
+
+                // Target becomes stunned from first push until 100 ticks after wall impact.
+                target.stunnedUntilTime = eventTime + 100000;
+
+                const pushX = targetPos.x + exec.dx;
+                const pushY = targetPos.y + exec.dy;
+                if (!this.isTileWalkableAndEmpty(pushX, pushY, targetPos.z)) {
+                    slamAgainstWall();
+                    return;
+                }
+
+                this.activeContext.movementSystem.moveEntity(
+                    target.id,
+                    exec.dx,
+                    exec.dy,
+                );
+                this.activeContext.movementSystem.moveEntity(
+                    this.player.id,
+                    exec.dx,
+                    exec.dy,
+                );
+                this.updatePlayerVisibility();
+                exec.phase = "push";
+                this.turnScheduler.schedulePendingAction(
+                    this.player.id,
+                    eventTime + payload.stepTicks,
+                    0,
+                    payload,
+                );
+                return;
+            }
+
+            if (!this.isTileWalkableAndEmpty(nextX, nextY, playerPos.z)) {
+                finishCharge(eventTime);
+                return;
+            }
+
+            this.activeContext.movementSystem.moveEntity(
+                this.player.id,
+                exec.dx,
+                exec.dy,
+            );
+            this.updatePlayerVisibility();
+            this.turnScheduler.schedulePendingAction(
+                this.player.id,
+                eventTime + payload.stepTicks,
+                0,
+                payload,
+            );
+            return;
+        }
+
+        // Phase: pushing enemy ahead toward the wall.
+        const pushX = targetPos.x + exec.dx;
+        const pushY = targetPos.y + exec.dy;
+        if (!this.isTileWalkableAndEmpty(pushX, pushY, targetPos.z)) {
+            slamAgainstWall();
+            return;
+        }
+
+        this.activeContext.movementSystem.moveEntity(
+            target.id,
+            exec.dx,
+            exec.dy,
+        );
+        this.activeContext.movementSystem.moveEntity(
+            this.player.id,
+            exec.dx,
+            exec.dy,
+        );
+        this.updatePlayerVisibility();
+        this.turnScheduler.schedulePendingAction(
+            this.player.id,
+            eventTime + payload.stepTicks,
+            0,
+            payload,
+        );
+    }
+
     /** Schedules the player's next turn (or delayed windup) via `ActionTimingResolver`. */
     schedulePlayerRecovery(actionResult) {
         this.runStats.turnsTaken += 1;
@@ -1595,6 +2101,9 @@ export class GameSession {
         );
         const canPickup = groundItemsHere.length > 0;
 
+        const exp = this.player.getComponent(ExperienceComponent);
+        const resources = this.player.getComponent(ResourcePoolComponent);
+
         return {
             canOpenDoor: openDoorDirections.length > 0,
             canCloseDoor: closeDoorDirections.length > 0,
@@ -1604,6 +2113,12 @@ export class GameSession {
             canAscend,
             canPickup,
             groundItemsHere,
+            hasDash: Boolean(exp?.hasSkill("dash")),
+            canDash: Boolean(exp?.hasSkill("dash") && resources?.hasStamina(10)),
+            hasBullRush: Boolean(exp?.hasSkill("bull_rush")),
+            canBullRush: Boolean(
+                exp?.hasSkill("bull_rush") && resources?.hasStamina(25),
+            ),
         };
     }
 
@@ -1990,6 +2505,9 @@ export class GameSession {
         const experience = this.player
             .getComponent(ExperienceComponent)
             ?.getSummary();
+        const resources = this.player
+            .getComponent(ResourcePoolComponent)
+            ?.getSummary();
         const attributes = this.statResolver.getEffectiveAttributes(this.player);
         const visibleTiles = this.updatePlayerVisibility();
         const groundItems = this.getAllGroundItemMarkers();
@@ -2036,6 +2554,7 @@ export class GameSession {
             exploredTiles: this.activeLevel.exploredTiles,
             revealAll: this.devState.revealAll,
             health,
+            resources,
             experience,
             attributes,
             combatStats,

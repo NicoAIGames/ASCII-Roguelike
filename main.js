@@ -65,6 +65,15 @@ function collectElements() {
         healthBarElement: document.getElementById("health-bar"),
         healthBarFill: document.getElementById("health-bar-fill"),
         healthNumbersElement: document.getElementById("health-numbers"),
+        staminaBarElement: document.getElementById("stamina-bar"),
+        staminaBarFill: document.getElementById("stamina-bar-fill"),
+        staminaNumbersElement: document.getElementById("stamina-numbers"),
+        manaBarElement: document.getElementById("mana-bar"),
+        manaBarFill: document.getElementById("mana-bar-fill"),
+        manaNumbersElement: document.getElementById("mana-numbers"),
+        skillHotbar: document.getElementById("skill-hotbar"),
+        desktopDashButton: document.getElementById("desktop-dash-btn"),
+        desktopChargeButton: document.getElementById("desktop-charge-btn"),
         doorDirectionSelectorElement: document.getElementById(
             "door-direction-selector",
         ),
@@ -82,6 +91,8 @@ function collectElements() {
         mobileDescendButton: document.getElementById("mobile-descend-btn"),
         mobileAscendButton: document.getElementById("mobile-ascend-btn"),
         mobilePickupButton: document.getElementById("mobile-pickup-btn"),
+        mobileDashButton: document.getElementById("mobile-dash-btn"),
+        mobileChargeButton: document.getElementById("mobile-charge-btn"),
         mobileMenuButton: document.getElementById("mobile-menu-button"),
         mobileMenuPanelElement: document.getElementById("mobile-menu-panel"),
         mobileMenuContentElement: document.getElementById(
@@ -104,6 +115,8 @@ function collectElements() {
         attributesSelectionBadge: document.getElementById(
             "attributes-selection-badge",
         ),
+        openSkillsMenuButton: document.getElementById("open-skills-menu-button"),
+        skillsSelectionBadge: document.getElementById("skills-selection-badge"),
         raceSelectionScreen: document.getElementById("race-selection-screen"),
         raceSelectionBackButton: document.getElementById("race-selection-back"),
         classSelectionScreen: document.getElementById("class-selection-screen"),
@@ -116,6 +129,9 @@ function collectElements() {
         attributeAllocationBackButton: document.getElementById(
             "attribute-allocation-back",
         ),
+        skillCreationScreen: document.getElementById("skill-creation-screen"),
+        skillCreationBackButton: document.getElementById("skill-creation-back"),
+        skillCreationContent: document.getElementById("skill-creation-content"),
         attributePointsRemaining: document.getElementById(
             "attribute-points-remaining",
         ),
@@ -167,12 +183,15 @@ async function initializeGame() {
         }
 
         const snapshot = activeSession.getRenderSnapshot();
+        const contextActions = activeSession.getAvailableContextActions();
 
         screenController.updateHUD(
             snapshot.dungeonInfo,
             snapshot.health,
             snapshot.experience,
             snapshot.groundItemsHere,
+            snapshot.resources,
+            contextActions,
         );
 
         renderer.render(
@@ -192,9 +211,7 @@ async function initializeGame() {
             snapshot.playerPosition,
         );
 
-        screenController.updateMobileControls(
-            activeSession.getAvailableContextActions(),
-        );
+        screenController.updateMobileControls(contextActions);
 
         if (screenController.shouldRenderMinimap()) {
             minimapRenderer.render(

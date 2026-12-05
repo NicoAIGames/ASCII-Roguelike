@@ -86,10 +86,24 @@ export class ExperienceComponent extends Component {
         return true;
     }
 
-    /** Consumes 1 unspent skill point and records `skillId` if not already bought. */
-    spendSkillPoint(skillId) {
+    /** Returns how many stacks (`0..maxStacks`) of `skillId` have been learned. */
+    getSkillRank(skillId) {
+        let count = 0;
+        for (const id of this.purchasedSkills) {
+            if (id === skillId) count += 1;
+        }
+        return count;
+    }
+
+    /** Returns true if at least 1 rank of `skillId` is learned. */
+    hasSkill(skillId) {
+        return this.getSkillRank(skillId) > 0;
+    }
+
+    /** Consumes 1 unspent skill point and records `skillId` up to `maxStacks`. */
+    spendSkillPoint(skillId, { maxStacks = 1 } = {}) {
         if (this.unspentSkillPoints <= 0) return false;
-        if (this.purchasedSkills.includes(skillId)) return false;
+        if (this.getSkillRank(skillId) >= maxStacks) return false;
         this.unspentSkillPoints -= 1;
         this.purchasedSkills.push(skillId);
         return true;
@@ -97,6 +111,10 @@ export class ExperienceComponent extends Component {
 
     /** Returns a plain UI/snapshot summary of current level and XP progress. */
     getSummary() {
+        const skillRanks = {};
+        for (const id of this.purchasedSkills) {
+            skillRanks[id] = (skillRanks[id] ?? 0) + 1;
+        }
         return {
             level: this.level,
             xp: this.xp,
@@ -105,6 +123,7 @@ export class ExperienceComponent extends Component {
             unspentAttributePoints: this.unspentAttributePoints,
             unspentSkillPoints: this.unspentSkillPoints,
             purchasedSkills: [...this.purchasedSkills],
+            skillRanks,
         };
     }
 }

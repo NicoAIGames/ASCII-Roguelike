@@ -24,11 +24,15 @@ export class MobileControls {
         descendButton,
         ascendButton,
         pickupButton = null,
+        dashButton = null,
+        chargeButton = null,
         translator = null,
         onDirection,
         onWait,
         onToggleDoorAction,
+        onToggleSkillAction = null,
         onCancelDoor,
+        onCancelTargeting = null,
         onChangeFloor,
         onPickup = null,
         canHoldRepeat = null,
@@ -50,12 +54,16 @@ export class MobileControls {
         this.descendButton = descendButton;
         this.ascendButton = ascendButton;
         this.pickupButton = pickupButton;
+        this.dashButton = dashButton;
+        this.chargeButton = chargeButton;
         this.translator = translator;
 
         this.onDirection = onDirection;
         this.onWait = onWait;
         this.onToggleDoorAction = onToggleDoorAction;
+        this.onToggleSkillAction = onToggleSkillAction;
         this.onCancelDoor = onCancelDoor;
+        this.onCancelTargeting = onCancelTargeting;
         this.onChangeFloor = onChangeFloor;
         this.onPickup = onPickup;
         this.canHoldRepeat = canHoldRepeat;
@@ -64,6 +72,7 @@ export class MobileControls {
         this.repeatPollMs = repeatPollMs;
 
         this.pendingDoorAction = null;
+        this.pendingSkillAction = null;
         this.directionButtons = [];
         this.centerButton = null;
         this.holdDelayTimer = null;
@@ -102,8 +111,12 @@ export class MobileControls {
                 button.textContent = this.t("ui.wait", "Wait");
                 button.setAttribute("aria-label", this.t("ui.wait", "Wait"));
                 button.addEventListener("click", () => {
-                    if (this.pendingDoorAction) {
-                        this.onCancelDoor?.();
+                    if (this.pendingDoorAction || this.pendingSkillAction) {
+                        if (this.onCancelTargeting) {
+                            this.onCancelTargeting();
+                        } else {
+                            this.onCancelDoor?.();
+                        }
                     } else {
                         this.onWait?.();
                     }
@@ -199,6 +212,14 @@ export class MobileControls {
         this.pickupButton?.addEventListener("click", () => {
             this.onPickup?.();
         });
+
+        this.dashButton?.addEventListener("click", () => {
+            this.onToggleSkillAction?.("dash");
+        });
+
+        this.chargeButton?.addEventListener("click", () => {
+            this.onToggleSkillAction?.("bull_rush");
+        });
     }
 
     setVisible(visible) {
@@ -220,10 +241,16 @@ export class MobileControls {
         canAscend = false,
         canPickup = false,
         groundItemsHere = [],
+        hasDash = false,
+        canDash = false,
+        hasBullRush = false,
+        canBullRush = false,
         doorPopupOpen = false,
         pendingDoorAction = null,
+        pendingSkillAction = null,
     } = {}) {
         this.pendingDoorAction = pendingDoorAction;
+        this.pendingSkillAction = pendingSkillAction;
 
         const showOpen =
             !doorPopupOpen &&
@@ -275,18 +302,40 @@ export class MobileControls {
             }
         }
 
+        if (this.dashButton) {
+            this.dashButton.hidden = !hasDash || doorPopupOpen;
+            this.dashButton.disabled = !canDash && pendingSkillAction !== "dash";
+            this.dashButton.classList.toggle(
+                "active",
+                pendingSkillAction === "dash",
+            );
+        }
+
+        if (this.chargeButton) {
+            this.chargeButton.hidden = !hasBullRush || doorPopupOpen;
+            this.chargeButton.disabled =
+                !canBullRush && pendingSkillAction !== "bull_rush";
+            this.chargeButton.classList.toggle(
+                "active",
+                pendingSkillAction === "bull_rush",
+            );
+        }
+
         this.contextActionsElement.hidden = !(
             showOpen ||
             showClose ||
             canDescend ||
             canAscend ||
-            canPickup
+            canPickup ||
+            (hasDash && !doorPopupOpen) ||
+            (hasBullRush && !doorPopupOpen)
         );
 
         if (this.centerButton) {
-            const label = pendingDoorAction
-                ? this.t("ui.cancel", "Cancel")
-                : this.t("ui.wait", "Wait");
+            const label =
+                pendingDoorAction || pendingSkillAction
+                    ? this.t("ui.cancel", "Cancel")
+                    : this.t("ui.wait", "Wait");
             this.centerButton.textContent = label;
             this.centerButton.setAttribute("aria-label", label);
         }

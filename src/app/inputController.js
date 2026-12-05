@@ -153,6 +153,43 @@ export function attachGameInput({
             return;
         }
 
+        // When awaiting an active skill direction, capture directional or cancel keys.
+        if (screenController.pendingSkillAction) {
+            if (uiAction === "cancel") {
+                event.preventDefault();
+                screenController.cancelSkillDirectionSelection();
+                onRender();
+                return;
+            }
+
+            if (activeWaveController?.isBusy()) {
+                event.preventDefault();
+                return;
+            }
+
+            const direction =
+                keybindings.getDeltaForKey("directions", event.key) ??
+                keybindings.getDeltaForKey("movement", event.key);
+
+            if (direction) {
+                event.preventDefault();
+                const skillId = screenController.consumePendingSkillAction();
+                if (skillId) {
+                    const [dx, dy] = direction;
+                    if (activeWaveController) {
+                        activeWaveController.runAction(() =>
+                            activeSession.prepareUseSkill(skillId, { dx, dy }),
+                        );
+                    } else {
+                        activeSession.executeSkillAction(skillId, { dx, dy });
+                        onRender();
+                    }
+                }
+            }
+
+            return;
+        }
+
         if (activeWaveController?.isBusy()) {
             return;
         }
@@ -197,6 +234,22 @@ export function attachGameInput({
             screenController.startDoorDirectionSelection(action);
             onRender();
             return;
+        }
+
+        if (event.key === "1" || event.key === "2") {
+            const context = activeSession.getAvailableContextActions?.();
+            const skillId =
+                event.key === "1" && context?.hasDash
+                    ? "dash"
+                    : event.key === "2" && context?.hasBullRush
+                      ? "bull_rush"
+                      : null;
+            if (skillId) {
+                event.preventDefault();
+                screenController.startSkillDirectionSelection(skillId);
+                onRender();
+                return;
+            }
         }
 
         const movement = keybindings.getDeltaForKey("movement", event.key);

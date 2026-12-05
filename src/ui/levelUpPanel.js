@@ -1,16 +1,17 @@
 import { ATTRIBUTE_IDS } from "../components/attributeComponent.js";
 import {
     LEVEL_UP_SKILL_INTERVAL,
-    PLACEHOLDER_SKILLS,
     computeDerivedAttributeStats,
 } from "../systems/attributeRules.js";
+import { SkillScreenPanel } from "./skillScreenPanel.js";
 
 const ATTRIBUTE_LABELS = Object.freeze({
     strength: ["attr.strength", "Strength", "attr.strengthDesc", "Melee damage & carry weight"],
-    constitution: ["attr.constitution", "Constitution", "attr.constitutionDesc", "Max HP & regen delay"],
+    constitution: ["attr.constitution", "Constitution", "attr.constitutionDesc", "Max HP & out-of-combat regen"],
+    endurance: ["attr.endurance", "Endurance", "attr.enduranceDesc", "Max Stamina & poison/fatigue resist"],
     toughness: ["attr.toughness", "Toughness", "attr.toughnessDesc", "Flat/% armor & scaling"],
     dexterity: ["attr.dexterity", "Dexterity", "attr.dexterityDesc", "To-Hit, Evasion & Speed"],
-    intelligence: ["attr.intelligence", "Intelligence", "attr.intelligenceDesc", "Mana & magic power"],
+    intelligence: ["attr.intelligence", "Intelligence", "attr.intelligenceDesc", "Max Mana & magic power"],
     willpower: ["attr.willpower", "Willpower", "attr.willpowerDesc", "Mental, CC & death save"],
     charisma: ["attr.charisma", "Charisma", "attr.charismaDesc", "NPC & social interactions"],
     luck: ["attr.luck", "Luck", "attr.luckDesc", "Loot drop & gear quality"],
@@ -54,6 +55,19 @@ export class LevelUpPanel {
         this.activeTab = "attributes";
         this.lastSnapshot = null;
         this.isOpen = false;
+        this.skillScreen = new SkillScreenPanel({
+            container: contentElement,
+            mode: "progression",
+            translator,
+            onLearnSkill: (skillId) => {
+                const updated = this.onBuySkill?.(skillId);
+                if (updated) {
+                    this.lastSnapshot = updated;
+                    this.render(updated);
+                }
+                return updated;
+            },
+        });
 
         this.attributesTabButton?.addEventListener("click", () => {
             this.activeTab = "attributes";
@@ -151,7 +165,7 @@ export class LevelUpPanel {
         this.contentElement.replaceChildren();
 
         if (this.activeTab === "skills" && skillsUnlocked) {
-            this.renderSkills(exp);
+            this.renderSkills();
         } else {
             this.renderAttributes(attributes, exp);
             if (!skillsUnlocked) {
@@ -220,44 +234,8 @@ export class LevelUpPanel {
         }
     }
 
-    renderSkills(exp) {
-        const purchased = new Set(exp.purchasedSkills ?? []);
-        const unspent = exp.unspentSkillPoints ?? 0;
-
-        for (const skill of PLACEHOLDER_SKILLS) {
-            const isLearned = purchased.has(skill.id);
-
-            const row = document.createElement("div");
-            row.className = "attribute-row";
-
-            const info = document.createElement("div");
-            info.className = "attribute-info";
-
-            const nameEl = document.createElement("div");
-            nameEl.className = "attribute-name";
-            nameEl.textContent = this.t(skill.nameKey, skill.fallbackName);
-
-            const descEl = document.createElement("div");
-            descEl.className = "attribute-desc";
-            descEl.textContent = this.t(skill.descKey, skill.fallbackDesc);
-
-            info.append(nameEl, descEl);
-
-            const actionBtn = document.createElement("button");
-            actionBtn.type = "button";
-            actionBtn.className = "attribute-step-btn is-plus";
-            actionBtn.textContent = isLearned
-                ? this.t("ui.learnedSkill", "Learned")
-                : `${this.t("ui.buySkill", "Learn")} (1 pt)`;
-            actionBtn.disabled = isLearned || unspent <= 0;
-            actionBtn.addEventListener("click", () => {
-                const updated = this.onBuySkill?.(skill.id);
-                if (updated) this.render(updated);
-            });
-
-            row.append(info, actionBtn);
-            this.contentElement.appendChild(row);
-        }
+    renderSkills() {
+        this.skillScreen.render(this.lastSnapshot);
     }
 
     renderPreview(attributes) {
@@ -268,6 +246,8 @@ export class LevelUpPanel {
 
         const items = [
             { label: this.t("ui.hp", "HP"), value: String(derived.maxHealth) },
+            { label: this.t("ui.stamina", "STA"), value: String(derived.maxStamina) },
+            { label: this.t("ui.mana", "MP"), value: String(derived.maxMana) },
             {
                 label: this.t("ui.previewMelee", "Melee Dmg"),
                 value: `+${derived.meleeDamageBonus}`,

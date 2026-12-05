@@ -25,15 +25,17 @@ import {
     rollOutOfCombatRegen,
 } from "../../src/systems/attributeRules.js";
 
-test("AttributeComponent stores all 8 uncapped attributes cleanly", () => {
+test("AttributeComponent stores all 9 uncapped attributes cleanly", () => {
     const attrs = new AttributeComponent({
         strength: 1000,
         charisma: 2,
         luck: 5,
     });
-    assert.equal(ATTRIBUTE_IDS.length, 8);
+    assert.equal(ATTRIBUTE_IDS.length, 9);
+    assert.ok(ATTRIBUTE_IDS.includes("endurance"));
     assert.equal(attrs.getAttribute("strength"), 1000);
     assert.equal(attrs.getAttribute("constitution"), 0);
+    assert.equal(attrs.getAttribute("endurance"), 0);
     assert.equal(attrs.getAttribute("charisma"), 2);
     assert.equal(attrs.getAttribute("luck"), 5);
 
@@ -70,15 +72,34 @@ test("Point-buy costs escalate in Character Creation while level-ups stay 1:1 an
     assert.ok(computeLuckLootQualityBonus(50) > computeLuckLootQualityBonus(5));
 });
 
-test("Derived attribute rules handle low, CON-10 regen, and rank-1000 values safely", () => {
+test("Derived attribute rules handle low, CON-10 regen, END stamina/poison, INT mana, and rank-1000 values safely", () => {
     const low = computeDerivedAttributeStats({
         constitution: 0,
+        endurance: 0,
         toughness: 0,
         dexterity: 1,
+        intelligence: 0,
     });
     assert.equal(low.maxHealth, 50);
+    assert.equal(low.maxStamina, 20);
+    assert.equal(low.maxMana, 20);
+    assert.equal(low.poisonResistance, 0);
     assert.equal(low.regenDelayTurns, null);
     assert.equal(low.speedBonus, 0);
+
+    const endOnly = computeDerivedAttributeStats({
+        constitution: 1,
+        endurance: 6,
+        intelligence: 4,
+    });
+    assert.equal(endOnly.maxStamina, 50);
+    assert.equal(endOnly.maxMana, 40);
+    assert.ok(endOnly.poisonResistance > 0);
+    assert.equal(
+        computeDerivedAttributeStats({ constitution: 50, endurance: 0 })
+            .poisonResistance,
+        0,
+    );
 
     const regenCap = computeDerivedAttributeStats({ constitution: 10 });
     assert.equal(regenCap.maxHealth, 150);
@@ -88,6 +109,7 @@ test("Derived attribute rules handle low, CON-10 regen, and rank-1000 values saf
     const extreme = computeDerivedAttributeStats({
         strength: 1000,
         constitution: 1000,
+        endurance: 1000,
         toughness: 1000,
         dexterity: 1000,
         intelligence: 1000,
@@ -95,6 +117,8 @@ test("Derived attribute rules handle low, CON-10 regen, and rank-1000 values saf
         charisma: 1000,
     });
     assert.equal(extreme.maxHealth, 10050);
+    assert.equal(extreme.maxStamina, 5020);
+    assert.equal(extreme.maxMana, 5020);
     assert.equal(extreme.meleeDamageBonus, 1000);
     assert.equal(extreme.regenDelayTurns, 1);
     assert.ok(extreme.regenAmount > 100);

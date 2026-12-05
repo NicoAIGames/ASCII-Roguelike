@@ -77,6 +77,40 @@
 
                                 <span id="xp-numbers">0 / 25 XP</span>
                             </div>
+
+                            <div id="stamina-display">
+                                <span id="stamina-label" data-i18n="ui.stamina">STA</span>
+
+                                <div
+                                    id="stamina-bar"
+                                    role="progressbar"
+                                    aria-label="Player stamina"
+                                    aria-valuemin="0"
+                                    aria-valuemax="25"
+                                    aria-valuenow="25"
+                                >
+                                    <div id="stamina-bar-fill"></div>
+                                </div>
+
+                                <span id="stamina-numbers">25 / 25</span>
+                            </div>
+
+                            <div id="mana-display">
+                                <span id="mana-label" data-i18n="ui.mana">MP</span>
+
+                                <div
+                                    id="mana-bar"
+                                    role="progressbar"
+                                    aria-label="Player mana"
+                                    aria-valuemin="0"
+                                    aria-valuemax="25"
+                                    aria-valuenow="25"
+                                >
+                                    <div id="mana-bar-fill"></div>
+                                </div>
+
+                                <span id="mana-numbers">25 / 25</span>
+                            </div>
                         </div>
 
                         <div id="ground-loot-banner" hidden></div>
@@ -115,6 +149,25 @@
                         <button id="action-log-button" class="ui-interactive">
                             <span data-i18n="ui.actionLog">Action Log</span> <span>L</span>
                         </button>
+
+                        <div id="skill-hotbar" hidden>
+                            <button
+                                id="desktop-dash-btn"
+                                class="ui-interactive"
+                                type="button"
+                                hidden
+                            >
+                                <span data-i18n="ui.dashBtn">Dash</span> <span>1</span>
+                            </button>
+                            <button
+                                id="desktop-charge-btn"
+                                class="ui-interactive"
+                                type="button"
+                                hidden
+                            >
+                                <span data-i18n="ui.chargeBtn">Charge</span> <span>2</span>
+                            </button>
+                        </div>
                     </div>
 
                     <!-- Mobile bottom-left controls: contextual actions + 8-way D-pad. -->
@@ -169,6 +222,24 @@
                                 hidden
                             >
                                 Pick Up
+                            </button>
+                            <button
+                                id="mobile-dash-btn"
+                                class="mobile-action-btn"
+                                type="button"
+                                data-i18n="ui.dashBtn"
+                                hidden
+                            >
+                                Dash
+                            </button>
+                            <button
+                                id="mobile-charge-btn"
+                                class="mobile-action-btn"
+                                type="button"
+                                data-i18n="ui.chargeBtn"
+                                hidden
+                            >
+                                Charge
                             </button>
                         </div>
 
@@ -373,6 +444,22 @@
                                             Allocated
                                         </span>
                                     </button>
+
+                                    <button
+                                        id="open-skills-menu-button"
+                                        class="creation-option-btn"
+                                        type="button"
+                                    >
+                                        <span data-i18n="ui.skills">
+                                            Skills
+                                        </span>
+                                        <span
+                                            id="skills-selection-badge"
+                                            class="creation-option-badge"
+                                        >
+                                            1 free skill
+                                        </span>
+                                    </button>
                                 </div>
                             </div>
 
@@ -509,6 +596,33 @@
                                     id="attribute-preview-grid"
                                     class="attribute-preview-grid"
                                 ></div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- Starting Skill selection submenu overlay. -->
+                    <section
+                        id="skill-creation-screen"
+                        class="ui-overlay ui-interactive full-screen-menu"
+                        aria-label="Starting Skill"
+                        aria-hidden="true"
+                        hidden
+                    >
+                        <div class="menu-card menu-card-wide">
+                            <header class="menu-card-header">
+                                <h2 data-i18n="ui.skills">Skills</h2>
+                                <button
+                                    id="skill-creation-back"
+                                    class="menu-secondary-btn"
+                                    type="button"
+                                    data-i18n="ui.done"
+                                >
+                                    Done
+                                </button>
+                            </header>
+
+                            <div class="menu-card-body">
+                                <div id="skill-creation-content"></div>
                             </div>
                         </div>
                     </section>
