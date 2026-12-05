@@ -625,11 +625,27 @@ export class GameSession {
                         position.z,
                     );
 
-                // Bump-to-interact: stepping into a closed door delegates to the collision popup.
+                // Bump-to-open: walking into a closed door attempts to open it immediately
+                // and only triggers the collision popup if opening fails (e.g., locked).
                 if (destinationTerrain === "door") {
+                    const doorResult = this.activeContext.doorSystem.openDoor(
+                        entity.id,
+                        parameters.dx,
+                        parameters.dy,
+                    );
+                    if (doorResult.success) {
+                        return {
+                            ...doorResult,
+                            isAttack: false,
+                            isDoorOpen: true,
+                            actionCost: 100,
+                            executionDelay: 0,
+                        };
+                    }
                     return {
                         success: false,
-                        reason: "closed_door",
+                        reason: "door_open_failed",
+                        doorFailureReason: doorResult.reason,
                         actionCost: 0,
                         executionDelay: 0,
                     };
@@ -1131,6 +1147,11 @@ export class GameSession {
         if (!result?.success) return;
 
         if (actionId === "move") {
+            if (result.isDoorOpen) {
+                this.runStats.doorsOpened += 1;
+                this.log("log.doorOpened", {}, { category: "door" });
+                return;
+            }
             if (result.isAttack) {
                 this.recordPlayerCombatActivity();
                 if (result.hit === false) {
@@ -1378,7 +1399,7 @@ export class GameSession {
         });
 
         if (!result.success) {
-            if (result.reason === "closed_door") {
+            if (result.reason === "door_open_failed") {
                 this.onDoorCollision?.(dx, dy);
                 return { accepted: false };
             }

@@ -61,14 +61,16 @@ export const PLACEHOLDER_SKILLS = Object.freeze([
 
 /**
  * Returns XP required to reach `level + 1` from `level`.
- * Scales progressively so difficulty comes from XP requirements while
- * each level strictly grants 1 attribute point (plus a skill every 5 levels).
+ * Starts smoothly (`25, 42, 61, 84, 109...`) while compounding quadratically
+ * (`+ 1.5*(L-1)^2`) so early levels flow naturally and deeper endless levels
+ * require steadily more XP.
  */
 export function getXpRequiredForNextLevel(level) {
     if (!Number.isInteger(level) || level < 1) {
         throw new RangeError("level must be an integer >= 1.");
     }
-    return Math.max(10, Math.round(25 * Math.pow(level, 1.5)));
+    const offset = level - 1;
+    return Math.max(10, Math.round(25 + 15 * offset + 1.5 * offset * offset));
 }
 
 export const ITEM_RANK_ORDER = Object.freeze({

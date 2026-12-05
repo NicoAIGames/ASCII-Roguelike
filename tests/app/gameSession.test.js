@@ -98,6 +98,7 @@ function createTestSession(options = {}) {
             logs.push(msg);
             logEntries.push({ message: msg, ...(meta ?? {}) });
         },
+        onDoorCollision: options.onDoorCollision,
         onPlayerDefeated: (summary) => {
             defeatedSummaries.push(summary);
             options.onPlayerDefeated?.(summary);
@@ -697,4 +698,42 @@ test("Humanoid enemies seek dropped upgrades, equip them without destroying them
         goblinInv?.getItems().some((i) => i.instanceId === cleaver.instanceId);
     assert.equal(acquired, true);
     assert.equal(cleaver.skipDropDestruction, true);
+});
+
+test("Walking into a closed door opens it automatically without a popup unless opening fails", () => {
+    const doorPopups = [];
+    const { session, logs } = createTestSession({
+        onDoorCollision: (dx, dy) => doorPopups.push({ dx, dy }),
+    });
+    clearFloorEnemies(session);
+
+    const pos = session.player.getComponent(PositionComponent);
+    session.activeLevel.world.setTerrain(
+        pos.x + 1,
+        pos.y,
+        DUNGEON_TERRAIN.DOOR,
+    );
+
+    // Bump into unlocked closed door -> opens automatically, 0 popups.
+    assert.equal(session.movePlayer(1, 0), true);
+    assert.equal(
+        session.activeLevel.world.getTerrain(pos.x + 1, pos.y, pos.z),
+        DUNGEON_TERRAIN.OPEN_DOOR,
+    );
+    assert.equal(doorPopups.length, 0);
+    assert.equal(session.runStats.doorsOpened, 1);
+    assert.ok(logs.includes("You open the door."));
+
+    // If opening fails (e.g., future locked door), collision popup triggers.
+    session.activeLevel.world.setTerrain(
+        pos.x - 1,
+        pos.y,
+        DUNGEON_TERRAIN.DOOR,
+    );
+    session.activeContext.doorSystem.openDoor = () => ({
+        success: false,
+        reason: "locked",
+    });
+    assert.equal(session.movePlayer(-1, 0), false);
+    assert.deepEqual(doorPopups, [{ dx: -1, dy: 0 }]);
 });

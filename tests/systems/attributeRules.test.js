@@ -59,7 +59,10 @@ test("Point-buy costs escalate in Character Creation while level-ups stay 1:1 an
         STARTING_FREE_ATTRIBUTE_POINTS,
     );
 
-    assert.ok(getXpRequiredForNextLevel(5) > getXpRequiredForNextLevel(1));
+    assert.equal(getXpRequiredForNextLevel(1), 25);
+    assert.equal(getXpRequiredForNextLevel(2), 42);
+    assert.ok(getXpRequiredForNextLevel(5) > getXpRequiredForNextLevel(2));
+    assert.ok(getXpRequiredForNextLevel(20) > getXpRequiredForNextLevel(5) * 4);
     assert.ok(
         computeLuckDropSurvivalChance(100) > computeLuckDropSurvivalChance(1),
     );
