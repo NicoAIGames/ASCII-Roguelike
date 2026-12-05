@@ -3,15 +3,19 @@ import { ActionLogPanel } from "../ui/actionLogPanel.js";
 import { DoorDirectionSelector } from "../ui/doorDirectionSelector.js";
 import { MobileControls } from "../ui/mobileControls.js";
 import { MobileMenuPanel } from "../ui/mobileMenuPanel.js";
+import { RunSummaryPanel } from "../ui/runSummaryPanel.js";
 import { FullscreenController } from "./fullscreenController.js";
 import { computeViewportProfile } from "./viewportProfile.js";
 
 /** Identifiers for top-level UI screens managed by `ScreenController`. */
 export const GAME_SCREENS = Object.freeze({
+    MAIN_MENU: "main_menu",
+    CHARACTER_CREATION: "character_creation",
     GAMEPLAY: "gameplay",
     ACTION_LOG: "action_log",
     SETTINGS: "settings",
     MOBILE_MENU: "mobile_menu",
+    RUN_SUMMARY: "run_summary",
 });
 
 /**
@@ -22,13 +26,21 @@ export class ScreenController {
     constructor({ elements, translator }) {
         this.elements = elements;
         this.translator = translator;
-        this.currentScreen = GAME_SCREENS.GAMEPLAY;
-        this.returnScreen = GAME_SCREENS.GAMEPLAY;
+        this.currentScreen = GAME_SCREENS.MAIN_MENU;
+        this.returnScreen = GAME_SCREENS.MAIN_MENU;
+
+        this.session = null;
+        this.waveController = null;
+        this.onRender = null;
+        this.lastRunSummary = null;
 
         this.pendingDoorAction = null;
         this.pendingCollisionDoor = null;
 
         this.onOpenDoorOption = null;
+        this.onStartNewRun = null;
+        this.onQuickRestart = null;
+        this.onReturnToMainMenu = null;
         this.viewportProfile = computeViewportProfile();
 
         this.actionLog = new ActionLog(elements.actionLogElement, {
@@ -57,148 +69,188 @@ export class ScreenController {
             },
         );
 
+        this.runSummaryPanel =
+            elements.runSummaryScreen && elements.runSummaryContent
+                ? new RunSummaryPanel({
+                      panel: elements.runSummaryScreen,
+                      contentElement: elements.runSummaryContent,
+                      quickRestartButton: elements.quickRestartButton,
+                      mainMenuButton: elements.returnMainMenuButton,
+                      translator,
+                      onQuickRestart: () => this.onQuickRestart?.(),
+                      onMainMenu: () => this.onReturnToMainMenu?.(),
+                  })
+                : null;
+
         this.mobileControls = null;
         this.mobileMenuPanel = null;
         this.fullscreenController = new FullscreenController();
 
         this.bindEvents();
+        this.bindViewportListeners();
         this.applyViewportProfile(this.viewportProfile);
+        this.setScreen(GAME_SCREENS.MAIN_MENU);
     }
 
     /**
-     * Attaches mobile touch controls, scrollable extra menu, and live
-     * orientation/viewport listeners once the GameSession exists.
+     * Connects (or swaps) the active `GameSession` and `TickWaveController`
+     * without rebinding persistent DOM listeners across Quick Restarts.
      */
     connectSession({ session, waveController = null, onRender }) {
         this.session = session;
         this.waveController = waveController;
         this.onRender = onRender;
 
-        this.mobileControls = new MobileControls({
-            container: this.elements.mobileControlsElement,
-            dpadElement: this.elements.mobileDpadElement,
-            contextActionsElement: this.elements.mobileContextActionsElement,
-            openDoorButton: this.elements.mobileOpenDoorButton,
-            closeDoorButton: this.elements.mobileCloseDoorButton,
-            descendButton: this.elements.mobileDescendButton,
-            ascendButton: this.elements.mobileAscendButton,
-            translator: this.translator,
-            onDirection: (dx, dy) => {
-                if (waveController?.isBusy()) return;
+        if (!this.mobileControls) {
+            this.mobileControls = new MobileControls({
+                container: this.elements.mobileControlsElement,
+                dpadElement: this.elements.mobileDpadElement,
+                contextActionsElement:
+                    this.elements.mobileContextActionsElement,
+                openDoorButton: this.elements.mobileOpenDoorButton,
+                closeDoorButton: this.elements.mobileCloseDoorButton,
+                descendButton: this.elements.mobileDescendButton,
+                ascendButton: this.elements.mobileAscendButton,
+                translator: this.translator,
+                onDirection: (dx, dy) => {
+                    const activeSession = this.session;
+                    const activeWave = this.waveController;
+                    if (!activeSession || activeWave?.isBusy()) return;
 
-                if (this.pendingDoorAction) {
-                    const actionId = this.consumePendingDoorAction();
-                    if (actionId) {
-                        if (waveController) {
-                            waveController.runAction(() =>
-                                session.prepareDoorAction(actionId, dx, dy),
-                            );
-                        } else {
-                            session.executeDoorAction(actionId, dx, dy);
-                            onRender();
+                    if (this.pendingDoorAction) {
+                        const actionId = this.consumePendingDoorAction();
+                        if (actionId) {
+                            if (activeWave) {
+                                activeWave.runAction(() =>
+                                    activeSession.prepareDoorAction(
+                                        actionId,
+                                        dx,
+                                        dy,
+                                    ),
+                                );
+                            } else {
+                                activeSession.executeDoorAction(
+                                    actionId,
+                                    dx,
+                                    dy,
+                                );
+                                this.onRender?.();
+                            }
                         }
+                        return;
                     }
-                    return;
-                }
 
-                if (waveController) {
-                    waveController.runAction(() =>
-                        session.prepareMovePlayer(dx, dy),
-                    );
-                } else {
-                    session.movePlayer(dx, dy);
-                    onRender();
-                }
-            },
-            onWait: () => {
-                if (waveController?.isBusy()) return;
+                    if (activeWave) {
+                        activeWave.runAction(() =>
+                            activeSession.prepareMovePlayer(dx, dy),
+                        );
+                    } else {
+                        activeSession.movePlayer(dx, dy);
+                        this.onRender?.();
+                    }
+                },
+                onWait: () => {
+                    const activeSession = this.session;
+                    const activeWave = this.waveController;
+                    if (!activeSession || activeWave?.isBusy()) return;
 
-                if (waveController) {
-                    waveController.runAction(() => session.prepareWaitTurn());
-                } else {
-                    session.waitTurn();
-                    onRender();
-                }
-            },
-            onToggleDoorAction: (actionId) => {
-                if (waveController?.isBusy()) return;
+                    if (activeWave) {
+                        activeWave.runAction(() =>
+                            activeSession.prepareWaitTurn(),
+                        );
+                    } else {
+                        activeSession.waitTurn();
+                        this.onRender?.();
+                    }
+                },
+                onToggleDoorAction: (actionId) => {
+                    if (!this.session || this.waveController?.isBusy()) return;
 
-                if (this.pendingDoorAction === actionId) {
+                    if (this.pendingDoorAction === actionId) {
+                        this.cancelDoorDirectionSelection();
+                    } else {
+                        this.startDoorDirectionSelection(actionId);
+                    }
+                    this.onRender?.();
+                },
+                onCancelDoor: () => {
                     this.cancelDoorDirectionSelection();
-                } else {
-                    this.startDoorDirectionSelection(actionId);
-                }
-                onRender();
-            },
-            onCancelDoor: () => {
-                this.cancelDoorDirectionSelection();
-                onRender();
-            },
-            onChangeFloor: (direction) => {
-                if (waveController?.isBusy()) return;
-                session.changeFloor(direction);
-                onRender();
-            },
-        });
+                    this.onRender?.();
+                },
+                onChangeFloor: (direction) => {
+                    if (!this.session || this.waveController?.isBusy()) return;
+                    this.session.changeFloor(direction);
+                    this.onRender?.();
+                },
+            });
+        }
 
-        this.mobileMenuPanel = new MobileMenuPanel({
-            panel: this.elements.mobileMenuPanelElement,
-            contentElement: this.elements.mobileMenuContentElement,
-            translator: this.translator,
-            getDevState: () => ({ ...session.devState }),
-            isFullscreenActive: () => this.fullscreenController.isActive(),
-            onToggleRevealMap: () => {
-                session.toggleRevealAll();
-                onRender();
-            },
-            onToggleInvulnerable: () => {
-                session.toggleInvulnerable();
-            },
-            onTeleportUpStairs: () => {
-                if (waveController?.isBusy()) return;
-                session.teleportToStairs("up");
-                this.returnToGameplay();
-                onRender();
-            },
-            onTeleportDownStairs: () => {
-                if (waveController?.isBusy()) return;
-                session.teleportToStairs("down");
-                this.returnToGameplay();
-                onRender();
-            },
-            onToggleFullscreen: async () => {
-                const result = await this.fullscreenController.toggle();
-                if (!result.supported) {
+        if (!this.mobileMenuPanel) {
+            this.mobileMenuPanel = new MobileMenuPanel({
+                panel: this.elements.mobileMenuPanelElement,
+                contentElement: this.elements.mobileMenuContentElement,
+                translator: this.translator,
+                getDevState: () => ({
+                    ...(this.session?.devState ?? {
+                        revealAll: false,
+                        invulnerable: false,
+                    }),
+                }),
+                isFullscreenActive: () => this.fullscreenController.isActive(),
+                onToggleRevealMap: () => {
+                    if (!this.session) return;
+                    this.session.toggleRevealAll();
+                    this.onRender?.();
+                },
+                onToggleInvulnerable: () => {
+                    this.session?.toggleInvulnerable();
+                },
+                onTeleportUpStairs: () => {
+                    if (!this.session || this.waveController?.isBusy()) return;
+                    this.session.teleportToStairs("up");
+                    this.returnToGameplay();
+                    this.onRender?.();
+                },
+                onTeleportDownStairs: () => {
+                    if (!this.session || this.waveController?.isBusy()) return;
+                    this.session.teleportToStairs("down");
+                    this.returnToGameplay();
+                    this.onRender?.();
+                },
+                onToggleFullscreen: async () => {
+                    const result = await this.fullscreenController.toggle();
+                    if (!result.supported) {
+                        this.logMessage(
+                            this.translator.t("log.fullscreenUnsupported"),
+                            { category: "system" },
+                        );
+                    }
+                },
+                onOpenActionLog: () => {
+                    this.returnScreen = GAME_SCREENS.MOBILE_MENU;
+                    this.setScreen(GAME_SCREENS.ACTION_LOG);
+                },
+                onOpenSettings: () => {
                     this.logMessage(
-                        this.translator.t("log.fullscreenUnsupported"),
+                        this.translator.t("log.settingsNotImplemented"),
                         { category: "system" },
                     );
-                }
-            },
-            onOpenActionLog: () => {
-                this.returnScreen = GAME_SCREENS.MOBILE_MENU;
-                this.setScreen(GAME_SCREENS.ACTION_LOG);
-            },
-            onOpenSettings: () => {
-                this.logMessage(this.translator.t("log.settingsNotImplemented"), {
-                    category: "system",
-                });
-            },
-            onSelectPlaceholder: (featureName) => {
-                this.logMessage(
-                    this.translator.t("log.featureNotImplemented", {
-                        feature: featureName,
-                    }),
-                    { category: "system" },
-                );
-            },
-        });
+                },
+                onSelectPlaceholder: (featureName) => {
+                    this.logMessage(
+                        this.translator.t("log.featureNotImplemented", {
+                            feature: featureName,
+                        }),
+                        { category: "system" },
+                    );
+                },
+            });
+        }
 
-        this.bindViewportListeners();
         this.applyViewportProfile(computeViewportProfile());
     }
 
-    /** Attaches click handlers for desktop/shared buttons and modal door popup. */
+    /** Attaches click handlers for shared, pre-run, and gameplay buttons. */
     bindEvents() {
         const {
             settingsButton,
@@ -208,30 +260,45 @@ export class ScreenController {
             doorPopupKickButton,
             mobileMenuButton,
             closeMobileMenuButton,
+            startGameButton,
+            characterCreationBackButton,
+            startRunButton,
         } = this.elements;
 
-        settingsButton.addEventListener("click", () => {
+        startGameButton?.addEventListener("click", () => {
+            this.showCharacterCreation();
+        });
+
+        characterCreationBackButton?.addEventListener("click", () => {
+            this.showMainMenu();
+        });
+
+        startRunButton?.addEventListener("click", () => {
+            this.onStartNewRun?.({});
+        });
+
+        settingsButton?.addEventListener("click", () => {
             this.logMessage(this.translator.t("log.settingsNotImplemented"), {
                 category: "system",
             });
         });
 
-        actionLogButton.addEventListener("click", () => {
+        actionLogButton?.addEventListener("click", () => {
             if (this.currentScreen === GAME_SCREENS.GAMEPLAY) {
                 this.returnScreen = GAME_SCREENS.GAMEPLAY;
                 this.setScreen(GAME_SCREENS.ACTION_LOG);
             }
         });
 
-        closeActionLogButton.addEventListener("click", () => {
+        closeActionLogButton?.addEventListener("click", () => {
             this.setScreen(this.returnScreen ?? GAME_SCREENS.GAMEPLAY);
         });
 
-        doorPopupOpenButton.addEventListener("click", () => {
+        doorPopupOpenButton?.addEventListener("click", () => {
             this.chooseDoorPopupOption("open");
         });
 
-        doorPopupKickButton.addEventListener("click", () => {
+        doorPopupKickButton?.addEventListener("click", () => {
             this.chooseDoorPopupOption("kick");
         });
 
@@ -331,8 +398,30 @@ export class ScreenController {
     setScreen(screen) {
         this.currentScreen = screen;
         const isGameplay = screen === GAME_SCREENS.GAMEPLAY;
+        const { mainMenuScreen, characterCreationScreen } = this.elements;
 
         this.elements.gameUI.classList.toggle("menu-open", !isGameplay);
+
+        if (mainMenuScreen) {
+            const isMainMenu = screen === GAME_SCREENS.MAIN_MENU;
+            mainMenuScreen.hidden = !isMainMenu;
+            mainMenuScreen.setAttribute("aria-hidden", String(!isMainMenu));
+        }
+
+        if (characterCreationScreen) {
+            const isCharCreation = screen === GAME_SCREENS.CHARACTER_CREATION;
+            characterCreationScreen.hidden = !isCharCreation;
+            characterCreationScreen.setAttribute(
+                "aria-hidden",
+                String(!isCharCreation),
+            );
+        }
+
+        if (screen === GAME_SCREENS.RUN_SUMMARY) {
+            this.runSummaryPanel?.open(this.lastRunSummary ?? {});
+        } else {
+            this.runSummaryPanel?.close();
+        }
 
         if (screen === GAME_SCREENS.ACTION_LOG) {
             this.actionLogPanel.open();
@@ -348,6 +437,56 @@ export class ScreenController {
 
         if (isGameplay) {
             this.returnScreen = GAME_SCREENS.GAMEPLAY;
+        }
+    }
+
+    /** Clears transient door popups and run log history before a new run. */
+    resetTransientRunUI() {
+        this.lastRunSummary = null;
+        this.closeDoorCollisionPopup();
+        this.clearPendingDoorAction();
+        this.actionLog.clear();
+        if (this.elements.status) {
+            this.elements.status.textContent = "";
+        }
+    }
+
+    /** Opens the Main Menu screen and focuses its primary action button. */
+    showMainMenu() {
+        this.closeDoorCollisionPopup();
+        this.clearPendingDoorAction();
+        this.setScreen(GAME_SCREENS.MAIN_MENU);
+        this.elements.startGameButton?.focus();
+    }
+
+    /** Opens the Character Creation screen cleanly. */
+    showCharacterCreation() {
+        this.closeDoorCollisionPopup();
+        this.clearPendingDoorAction();
+        this.setScreen(GAME_SCREENS.CHARACTER_CREATION);
+        this.elements.startRunButton?.focus();
+    }
+
+    /** Opens the post-death Run Summary screen populated with `summary`. */
+    showRunSummary(summary) {
+        this.closeDoorCollisionPopup();
+        this.clearPendingDoorAction();
+        this.lastRunSummary = summary;
+        this.setScreen(GAME_SCREENS.RUN_SUMMARY);
+    }
+
+    /** Handles `close_menu` (Escape) without entering unstarted or dead runs. */
+    handleBackShortcut() {
+        if (this.currentScreen === GAME_SCREENS.CHARACTER_CREATION) {
+            this.showMainMenu();
+            return;
+        }
+
+        if (
+            this.currentScreen === GAME_SCREENS.ACTION_LOG ||
+            this.currentScreen === GAME_SCREENS.MOBILE_MENU
+        ) {
+            this.setScreen(this.returnScreen ?? GAME_SCREENS.GAMEPLAY);
         }
     }
 

@@ -211,6 +211,116 @@
                             </button>
                         </div>
                     </section>
+
+                    <!-- Main Menu overlay (shown on initial load and after returning from a run). -->
+                    <section
+                        id="main-menu-screen"
+                        class="ui-overlay ui-interactive full-screen-menu"
+                        aria-label="Main Menu"
+                        aria-hidden="false"
+                    >
+                        <div class="menu-card menu-card-centered">
+                            <h1 class="menu-hero-title" data-i18n="ui.gameTitle">
+                                Traditional Roguelike
+                            </h1>
+                            <p class="menu-hero-subtitle" data-i18n="ui.mainMenuSubtitle">
+                                Turn-based ASCII dungeon crawler
+                            </p>
+                            <div class="menu-primary-actions">
+                                <button
+                                    id="start-game-button"
+                                    class="menu-action-btn is-primary"
+                                    type="button"
+                                    data-i18n="ui.startGame"
+                                >
+                                    Start Game
+                                </button>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- Character Creation overlay (foundation for Race / Class / Attributes). -->
+                    <section
+                        id="character-creation-screen"
+                        class="ui-overlay ui-interactive full-screen-menu"
+                        aria-label="Character Creation"
+                        aria-hidden="true"
+                        hidden
+                    >
+                        <div class="menu-card">
+                            <header class="menu-card-header">
+                                <h2 data-i18n="ui.characterCreation">
+                                    Character Creation
+                                </h2>
+                                <button
+                                    id="character-creation-back"
+                                    class="menu-secondary-btn"
+                                    type="button"
+                                    data-i18n="ui.back"
+                                >
+                                    Back
+                                </button>
+                            </header>
+
+                            <div class="menu-card-body">
+                                <p
+                                    class="menu-placeholder-note"
+                                    data-i18n="ui.characterCreationPlaceholder"
+                                >
+                                    Race, class, and attribute choices will be added here soon.
+                                </p>
+                            </div>
+
+                            <footer class="menu-card-footer">
+                                <button
+                                    id="start-run-button"
+                                    class="menu-action-btn is-primary"
+                                    type="button"
+                                    data-i18n="ui.startNewRun"
+                                >
+                                    Start New Run
+                                </button>
+                            </footer>
+                        </div>
+                    </section>
+
+                    <!-- End-of-run statistics & death summary overlay. -->
+                    <section
+                        id="run-summary-screen"
+                        class="ui-overlay ui-interactive full-screen-menu"
+                        aria-label="Run Summary"
+                        aria-hidden="true"
+                        hidden
+                    >
+                        <div class="menu-card">
+                            <header class="menu-card-header">
+                                <h2 data-i18n="ui.runSummaryTitle">
+                                    You Have Fallen
+                                </h2>
+                            </header>
+
+                            <div id="run-summary-content" class="menu-card-body"></div>
+
+                            <footer class="menu-card-footer run-summary-actions">
+                                <button
+                                    id="quick-restart-button"
+                                    class="menu-action-btn is-primary"
+                                    type="button"
+                                    data-i18n="ui.quickRestart"
+                                >
+                                    Quick Restart
+                                </button>
+                                <button
+                                    id="return-main-menu-button"
+                                    class="menu-action-btn"
+                                    type="button"
+                                    data-i18n="ui.mainMenu"
+                                >
+                                    Main Menu
+                                </button>
+                            </footer>
+                        </div>
+                    </section>
                 </div>
             </div>
 

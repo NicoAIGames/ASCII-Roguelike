@@ -5,23 +5,33 @@ export function attachGameInput({
     target = window,
     keybindings,
     screenController,
-    gameSession,
+    gameSession = null,
+    getGameSession = null,
     waveController = null,
+    getWaveController = null,
     translator,
     onRender,
 }) {
+    const resolveSession = getGameSession ?? (() => gameSession);
+    const resolveWaveController =
+        getWaveController ?? (() => waveController);
+
     const handleKeyDown = (event) => {
-        // Non-gameplay screens only accept the menu-close shortcut.
+        // Non-gameplay screens only accept the menu-back shortcut.
         if (!screenController.isGameplayScreen()) {
             if (
                 keybindings.getActionForKey("ui", event.key) === "close_menu"
             ) {
                 event.preventDefault();
-                screenController.returnToGameplay();
+                screenController.handleBackShortcut();
             }
 
             return;
         }
+
+        const activeSession = resolveSession();
+        const activeWaveController = resolveWaveController();
+        if (!activeSession) return;
 
         // Modal door collision popup captures all keyboard input until dismissed.
         if (screenController.isDoorPopupOpen()) {
@@ -50,21 +60,21 @@ export function attachGameInput({
 
         if (devAction === "toggle_invulnerable") {
             event.preventDefault();
-            gameSession.toggleInvulnerable();
+            activeSession.toggleInvulnerable();
             return;
         }
 
         if (devAction === "teleport_nearest_stairs") {
             event.preventDefault();
-            if (waveController?.isBusy()) return;
-            gameSession.teleportToNearestStairs();
+            if (activeWaveController?.isBusy()) return;
+            activeSession.teleportToNearestStairs();
             onRender();
             return;
         }
 
         if (devAction === "toggle_reveal_map") {
             event.preventDefault();
-            gameSession.toggleRevealAll();
+            activeSession.toggleRevealAll();
             onRender();
             return;
         }
@@ -94,7 +104,7 @@ export function attachGameInput({
                 return;
             }
 
-            if (waveController?.isBusy()) {
+            if (activeWaveController?.isBusy()) {
                 event.preventDefault();
                 return;
             }
@@ -108,15 +118,15 @@ export function attachGameInput({
                 event.preventDefault();
                 const actionId = screenController.consumePendingDoorAction();
                 if (actionId) {
-                    if (waveController) {
-                        waveController.runAction(() =>
-                            gameSession.prepareDoorAction(
+                    if (activeWaveController) {
+                        activeWaveController.runAction(() =>
+                            activeSession.prepareDoorAction(
                                 actionId,
                                 ...direction,
                             ),
                         );
                     } else {
-                        gameSession.executeDoorAction(actionId, ...direction);
+                        activeSession.executeDoorAction(actionId, ...direction);
                         onRender();
                     }
                 }
@@ -125,7 +135,7 @@ export function attachGameInput({
             return;
         }
 
-        if (waveController?.isBusy()) {
+        if (activeWaveController?.isBusy()) {
             return;
         }
 
@@ -133,10 +143,12 @@ export function attachGameInput({
 
         if (action === "wait") {
             event.preventDefault();
-            if (waveController) {
-                waveController.runAction(() => gameSession.prepareWaitTurn());
+            if (activeWaveController) {
+                activeWaveController.runAction(() =>
+                    activeSession.prepareWaitTurn(),
+                );
             } else {
-                gameSession.waitTurn();
+                activeSession.waitTurn();
                 onRender();
             }
             return;
@@ -144,14 +156,14 @@ export function attachGameInput({
 
         if (action === "descend_stairs") {
             event.preventDefault();
-            gameSession.changeFloor("down");
+            activeSession.changeFloor("down");
             onRender();
             return;
         }
 
         if (action === "ascend_stairs") {
             event.preventDefault();
-            gameSession.changeFloor("up");
+            activeSession.changeFloor("up");
             onRender();
             return;
         }
@@ -168,12 +180,12 @@ export function attachGameInput({
         if (!movement) return;
 
         event.preventDefault();
-        if (waveController) {
-            waveController.runAction(() =>
-                gameSession.prepareMovePlayer(...movement),
+        if (activeWaveController) {
+            activeWaveController.runAction(() =>
+                activeSession.prepareMovePlayer(...movement),
             );
         } else {
-            gameSession.movePlayer(...movement);
+            activeSession.movePlayer(...movement);
             onRender();
         }
     };

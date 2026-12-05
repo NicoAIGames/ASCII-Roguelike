@@ -52,10 +52,25 @@ function collectElements() {
             "mobile-menu-content",
         ),
         closeMobileMenuButton: document.getElementById("close-mobile-menu"),
+        mainMenuScreen: document.getElementById("main-menu-screen"),
+        startGameButton: document.getElementById("start-game-button"),
+        characterCreationScreen: document.getElementById(
+            "character-creation-screen",
+        ),
+        characterCreationBackButton: document.getElementById(
+            "character-creation-back",
+        ),
+        startRunButton: document.getElementById("start-run-button"),
+        runSummaryScreen: document.getElementById("run-summary-screen"),
+        runSummaryContent: document.getElementById("run-summary-content"),
+        quickRestartButton: document.getElementById("quick-restart-button"),
+        returnMainMenuButton: document.getElementById(
+            "return-main-menu-button",
+        ),
     };
 }
 
-/** Bootstraps registries, world state, renderers, and input listeners. */
+/** Bootstraps registries, UI overlays, input listeners, and the pre-run menu flow. */
 async function initializeGame() {
     const elements = collectElements();
     const settings = new GameSettings();
@@ -74,23 +89,17 @@ async function initializeGame() {
     const renderer = new DungeonRenderer(elements.canvas, DUNGEON_GLYPHS);
     const minimapRenderer = new MinimapRenderer(elements.minimapCanvas);
 
-    const session = new GameSession({
-        terrainRegistry,
-        enemyArchetypeRegistry,
-        settings,
-        translator,
-        onLog: (message, options) =>
-            screenController.logMessage(message, options),
-        onDoorCollision: (dx, dy) =>
-            screenController.openDoorCollisionPopup(dx, dy),
-        onFloorChanged: () => {
-            screenController.closeDoorCollisionPopup();
-            screenController.clearPendingDoorAction();
-        },
-    });
+    let activeSession = null;
+    let activeWaveController = null;
+    let lastCharacterConfig = {};
 
     function render() {
-        const snapshot = session.getRenderSnapshot();
+        if (!activeSession) {
+            renderer.clear();
+            return;
+        }
+
+        const snapshot = activeSession.getRenderSnapshot();
 
         screenController.updateHUD(snapshot.dungeonInfo, snapshot.health);
 
@@ -111,7 +120,7 @@ async function initializeGame() {
         );
 
         screenController.updateMobileControls(
-            session.getAvailableContextActions(),
+            activeSession.getAvailableContextActions(),
         );
 
         if (screenController.shouldRenderMinimap()) {
@@ -125,31 +134,84 @@ async function initializeGame() {
         }
     }
 
-    const waveController = new TickWaveController({
-        session,
-        settings,
-        onRender: render,
-    });
+    function startNewRun(characterConfig = lastCharacterConfig) {
+        lastCharacterConfig = { ...characterConfig };
+        activeWaveController?.cancel();
+        screenController.resetTransientRunUI();
+        renderer.resetCamera();
 
+        const session = new GameSession({
+            terrainRegistry,
+            enemyArchetypeRegistry,
+            settings,
+            translator,
+            characterConfig: lastCharacterConfig,
+            onLog: (message, options) =>
+                screenController.logMessage(message, options),
+            onDoorCollision: (dx, dy) =>
+                screenController.openDoorCollisionPopup(dx, dy),
+            onFloorChanged: () => {
+                screenController.closeDoorCollisionPopup();
+                screenController.clearPendingDoorAction();
+            },
+            onPlayerDefeated: (summary) => {
+                activeWaveController?.cancel();
+                render();
+                screenController.showRunSummary(summary);
+            },
+        });
+
+        const waveController = new TickWaveController({
+            session,
+            settings,
+            onRender: render,
+        });
+
+        activeSession = session;
+        activeWaveController = waveController;
+
+        screenController.connectSession({
+            session,
+            waveController,
+            onRender: render,
+        });
+        screenController.returnToGameplay();
+
+        render();
+        session.log("log.dungeonGenerated", {}, { category: "system" });
+    }
+
+    function returnToMainMenu() {
+        activeWaveController?.cancel();
+        activeSession = null;
+        activeWaveController = null;
+        screenController.resetTransientRunUI();
+        screenController.connectSession({
+            session: null,
+            waveController: null,
+            onRender: render,
+        });
+        screenController.showMainMenu();
+        render();
+    }
+
+    screenController.onStartNewRun = (config) => startNewRun(config);
+    screenController.onQuickRestart = () => startNewRun(lastCharacterConfig);
+    screenController.onReturnToMainMenu = () => returnToMainMenu();
     screenController.onOpenDoorOption = (dx, dy) => {
-        if (waveController.isBusy()) return;
-        waveController.runAction(() =>
-            session.prepareDoorAction("open_door", dx, dy),
+        if (!activeSession || activeWaveController?.isBusy()) return;
+        activeWaveController.runAction(() =>
+            activeSession.prepareDoorAction("open_door", dx, dy),
         );
     };
 
-    screenController.connectSession({
-        session,
-        waveController,
-        onRender: render,
-    });
     renderer.onResize = render;
 
     attachGameInput({
         keybindings: settings.keybindings,
         screenController,
-        gameSession: session,
-        waveController,
+        getGameSession: () => activeSession,
+        getWaveController: () => activeWaveController,
         translator,
         onRender: render,
     });
@@ -157,7 +219,11 @@ async function initializeGame() {
     window.addEventListener("error", (event) => {
         const message =
             event.error?.message ?? event.message ?? "Unknown runtime error";
-        session.logError(message);
+        if (activeSession) {
+            activeSession.logError(message);
+        } else {
+            screenController.logMessage(message, { category: "system" });
+        }
     });
 
     window.addEventListener("unhandledrejection", (event) => {
@@ -166,12 +232,15 @@ async function initializeGame() {
             reason instanceof Error
                 ? reason.message
                 : String(reason ?? "Unhandled promise rejection");
-        session.logError(message);
+        if (activeSession) {
+            activeSession.logError(message);
+        } else {
+            screenController.logMessage(message, { category: "system" });
+        }
     });
 
+    screenController.showMainMenu();
     render();
-
-    session.log("log.dungeonGenerated", {}, { category: "system" });
 }
 
 initializeGame().catch((error) => {

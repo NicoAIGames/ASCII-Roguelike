@@ -265,6 +265,21 @@ export class DungeonRenderer {
         return getTerrainRenderColor(terrainId, false);
     }
 
+    /** Clears the dungeon canvas cleanly (used on Main Menu). */
+    clear() {
+        const rect = this.canvas.getBoundingClientRect();
+        const pixelRatio = window.devicePixelRatio || 1;
+        this.context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+        this.context.fillStyle = "#080808";
+        this.context.fillRect(0, 0, rect.width, rect.height);
+    }
+
+    /** Resets camera centering state so the next run centers on the player. */
+    resetCamera() {
+        this.cameraInitialized = false;
+        this.cameraNeedsRecenter = true;
+    }
+
     /** Disconnects the canvas `ResizeObserver` when tearing down the renderer. */
     destroy() {
         this.resizeObserver?.disconnect();

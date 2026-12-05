@@ -35,20 +35,35 @@ export class GameSession {
         enemyArchetypeRegistry,
         settings,
         translator,
+        characterConfig = {},
+        worldSeed = null,
         onLog,
         onDoorCollision,
         onFloorChanged,
+        onPlayerDefeated,
     }) {
         this.terrainRegistry = terrainRegistry;
         this.enemyArchetypeRegistry = enemyArchetypeRegistry;
         this.settings = settings;
         this.translator = translator;
+        this.characterConfig = { ...characterConfig };
         this.onLog = onLog;
         this.onDoorCollision = onDoorCollision;
         this.onFloorChanged = onFloorChanged;
+        this.onPlayerDefeated = onPlayerDefeated;
 
         this.eventBus = new EventBus();
-        this.worldSeed = createWorldSeed();
+        this.worldSeed = worldSeed || createWorldSeed();
+        this.defeatReported = false;
+        this.runStats = {
+            turnsTaken: 0,
+            deepestLevel: 1,
+            enemiesDefeated: 0,
+            damageDealt: 0,
+            damageTaken: 0,
+            doorsOpened: 0,
+            causeOfDeath: null,
+        };
         this.entityManager = new EntityManager();
         this.enemyFactory = new EnemyFactory(
             this.entityManager,
@@ -134,6 +149,7 @@ export class GameSession {
             entityManager: this.entityManager,
         });
         this.registerPlayerActions();
+        this.updatePlayerVisibility();
     }
 
     /** Looks up a localized string using the configured translator. */
@@ -396,6 +412,7 @@ export class GameSession {
                     { category: "combat", worldTime: eventTime },
                 );
             } else {
+                this.runStats.damageTaken += aiResult.damage;
                 this.log(
                     "log.enemyHitPlayer",
                     {
@@ -427,11 +444,10 @@ export class GameSession {
         }
 
         if (!this.isPlayerAlive()) {
-            this.log(
-                "log.playerDefeated",
-                {},
-                { category: "combat", worldTime: eventTime },
-            );
+            const cause = aiResult?.enemyName
+                ? this.t("death.slainByEnemy", { attacker: aiResult.enemyName })
+                : this.t("death.unknown");
+            this.handlePlayerDefeat(cause, eventTime);
             return { notable: true, playerDefeated: true };
         }
 
@@ -446,6 +462,48 @@ export class GameSession {
         );
 
         return { notable };
+    }
+
+    /** Records defeat cause, logs death, and emits the run summary once. */
+    handlePlayerDefeat(cause, eventTime = this.simulationClock.worldTime) {
+        if (!this.runStats.causeOfDeath) {
+            this.runStats.causeOfDeath = cause || this.t("death.unknown");
+        }
+
+        if (!this.defeatReported) {
+            this.defeatReported = true;
+            this.log(
+                "log.playerDefeated",
+                {},
+                { category: "combat", worldTime: eventTime },
+            );
+            this.onPlayerDefeated?.(this.getRunSummary());
+        }
+    }
+
+    /** Advances ongoing floor processes to `worldTime` and tracks player HP loss. */
+    stepWorldProcessesAt(worldTime) {
+        const health = this.player.getComponent(HealthComponent);
+        const hpBefore = health.current;
+
+        this.simulationClock.advanceTo(worldTime);
+        this.activeContext.processSystem.update({ worldTime });
+        this.cleanupDefeatedFloorEnemies();
+
+        const hpLost = Math.max(0, hpBefore - health.current);
+        if (hpLost > 0) {
+            this.runStats.damageTaken += hpLost;
+        }
+
+        if (!this.isPlayerAlive()) {
+            this.handlePlayerDefeat(
+                this.t("death.succumbedToEffect"),
+                worldTime,
+            );
+            return true;
+        }
+
+        return false;
     }
 
     /**
@@ -470,18 +528,7 @@ export class GameSession {
             }
 
             if (event.time > this.simulationClock.worldTime) {
-                this.simulationClock.advanceTo(event.time);
-                this.activeContext.processSystem.update({
-                    worldTime: event.time,
-                });
-                this.cleanupDefeatedFloorEnemies();
-
-                if (!this.isPlayerAlive()) {
-                    this.log(
-                        "log.playerDefeated",
-                        {},
-                        { category: "combat", worldTime: event.time },
-                    );
+                if (this.stepWorldProcessesAt(event.time)) {
                     return {
                         reachedPlayerTurn: false,
                         playerDefeated: true,
@@ -544,16 +591,7 @@ export class GameSession {
         }
 
         if (targetTime > this.simulationClock.worldTime && this.isPlayerAlive()) {
-            this.simulationClock.advanceTo(targetTime);
-            this.activeContext.processSystem.update({ worldTime: targetTime });
-            this.cleanupDefeatedFloorEnemies();
-
-            if (!this.isPlayerAlive()) {
-                this.log(
-                    "log.playerDefeated",
-                    {},
-                    { category: "combat", worldTime: targetTime },
-                );
+            if (this.stepWorldProcessesAt(targetTime)) {
                 return {
                     reachedPlayerTurn: false,
                     playerDefeated: true,
@@ -569,13 +607,18 @@ export class GameSession {
         };
     }
 
-    /** Logs non-movement player outcomes (combat hits/defeats, doors, waits). */
+    /** Logs non-movement player outcomes and updates run combat/door statistics. */
     logPlayerActionOutcome(actionId, result) {
         if (!result?.success) return;
 
         if (actionId === "move") {
             if (result.isAttack) {
+                if (typeof result.damage === "number" && result.damage > 0) {
+                    this.runStats.damageDealt += result.damage;
+                }
+
                 if (result.targetDestroyed) {
+                    this.runStats.enemiesDefeated += 1;
                     this.turnScheduler.removeActor(result.targetId);
                     this.log(
                         "log.combatDefeatEnemy",
@@ -595,6 +638,10 @@ export class GameSession {
         }
 
         if (actionId === "open_door" || actionId === "close_door") {
+            if (actionId === "open_door") {
+                this.runStats.doorsOpened += 1;
+            }
+
             this.log(
                 actionId === "open_door"
                     ? "log.doorOpened"
@@ -691,6 +738,7 @@ export class GameSession {
 
     /** Schedules the player's next turn (or delayed windup) via `ActionTimingResolver`. */
     schedulePlayerRecovery(actionResult) {
+        this.runStats.turnsTaken += 1;
         const timing = this.timingResolver.resolve(this.player, actionResult);
         const now = this.simulationClock.worldTime;
 
@@ -968,6 +1016,10 @@ export class GameSession {
 
         this.activeContext = this.activeLevel.context;
         this.dungeonInfo.level = destinationDepth;
+        this.runStats.deepestLevel = Math.max(
+            this.runStats.deepestLevel,
+            destinationDepth,
+        );
 
         // Catch up ONLY ongoing processes on revisited inactive floors.
         if (
@@ -1141,14 +1193,9 @@ export class GameSession {
         return this.devState.revealAll;
     }
 
-    /**
-     * Computes current line-of-sight, updates explored-tile memory, and returns
-     * all state required to render the dungeon, minimap, and HUD.
-     */
-    getRenderSnapshot() {
+    /** Updates the current floor's explored tiles using active LOS and returns visible tile keys. */
+    updatePlayerVisibility() {
         const playerPosition = this.player.getComponent(PositionComponent);
-        const health = this.player.getComponent(HealthComponent);
-
         const visibleTiles = this.activeContext.perceptionSystem.getVisibleTiles(
             playerPosition,
             PLAYER_VISION_RANGE,
@@ -1157,6 +1204,50 @@ export class GameSession {
         for (const key of visibleTiles) {
             this.activeLevel.exploredTiles.add(key);
         }
+
+        return visibleTiles;
+    }
+
+    /** Returns the total number of unique explored tiles across all visited floors. */
+    getTotalExploredTiles() {
+        let total = 0;
+        for (const level of this.dungeonLevelManager.levels.values()) {
+            total += level.exploredTiles.size;
+        }
+        return total;
+    }
+
+    /** Returns a snapshot of run metadata and statistics for the end-of-run summary. */
+    getRunSummary() {
+        this.updatePlayerVisibility();
+
+        return {
+            worldSeed: this.worldSeed,
+            outcome: this.isPlayerAlive() ? "ongoing" : "defeated",
+            causeOfDeath: this.isPlayerAlive()
+                ? null
+                : this.runStats.causeOfDeath || this.t("death.unknown"),
+            lastWorldTime: this.simulationClock.worldTime,
+            currentLevel: this.dungeonInfo.level,
+            deepestLevel: this.runStats.deepestLevel,
+            turnsTaken: this.runStats.turnsTaken,
+            enemiesDefeated: this.runStats.enemiesDefeated,
+            damageDealt: this.runStats.damageDealt,
+            damageTaken: this.runStats.damageTaken,
+            doorsOpened: this.runStats.doorsOpened,
+            tilesExplored: this.getTotalExploredTiles(),
+            characterConfig: { ...this.characterConfig },
+        };
+    }
+
+    /**
+     * Computes current line-of-sight, updates explored-tile memory, and returns
+     * all state required to render the dungeon, minimap, and HUD.
+     */
+    getRenderSnapshot() {
+        const playerPosition = this.player.getComponent(PositionComponent);
+        const health = this.player.getComponent(HealthComponent);
+        const visibleTiles = this.updatePlayerVisibility();
 
         const enemies = this.activeContext.spatialIndex
             .getEntitiesWith(PositionComponent, EnemyComponent)

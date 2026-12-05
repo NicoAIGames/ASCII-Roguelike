@@ -11,7 +11,7 @@ import { EnemyComponent } from "../../src/components/enemyComponent.js";
 import { HealthComponent } from "../../src/components/healthComponent.js";
 import { DUNGEON_TERRAIN } from "../../src/world/dungeonConstants.js";
 
-function createTestSession() {
+function createTestSession(options = {}) {
     const terrainRegistry = new TerrainRegistry();
     for (const def of [
         {
@@ -83,18 +83,24 @@ function createTestSession() {
 
     const logs = [];
     const logEntries = [];
+    const defeatedSummaries = [];
     const session = new GameSession({
         terrainRegistry,
         enemyArchetypeRegistry,
         settings: new GameSettings(),
         translator: new Translator(),
+        characterConfig: options.characterConfig ?? {},
         onLog: (msg, meta) => {
             logs.push(msg);
             logEntries.push({ message: msg, ...(meta ?? {}) });
         },
+        onPlayerDefeated: (summary) => {
+            defeatedSummaries.push(summary);
+            options.onPlayerDefeated?.(summary);
+        },
     });
 
-    return { session, logs, logEntries };
+    return { session, logs, logEntries, defeatedSummaries };
 }
 
 function clearFloorEnemies(session) {
@@ -318,4 +324,97 @@ test("GameSession stairs are instant, move adjacent followers safely, and catch 
     assert.equal(session.changeFloor("up"), true);
     assert.equal(session.activeLevel.depth, 1);
     assert.ok(processUpdates >= 1);
+});
+
+test("GameSession tracks run stats and emits run summary once on enemy defeat", () => {
+    const { session, defeatedSummaries } = createTestSession({
+        characterConfig: { preset: "default" },
+    });
+    clearFloorEnemies(session);
+
+    const pos = session.player.getComponent(PositionComponent);
+    session.activeLevel.world.setTerrain(pos.x + 1, pos.y, DUNGEON_TERRAIN.DOOR);
+    session.activeLevel.world.setTerrain(pos.x - 1, pos.y, DUNGEON_TERRAIN.FLOOR);
+
+    assert.equal(session.executeDoorAction("open_door", 1, 0), true);
+
+    const rat = spawnTestEnemy(session, "cave_rat", pos.x - 1, pos.y);
+    rat.getComponent(HealthComponent).current = 1;
+    assert.equal(session.movePlayer(-1, 0), true);
+
+    // Lower HP to 1 and let a Cave Bat deliver a fatal blow.
+    const posAfterKill = session.player.getComponent(PositionComponent);
+    session.activeLevel.world.setTerrain(
+        posAfterKill.x + 1,
+        posAfterKill.y,
+        DUNGEON_TERRAIN.FLOOR,
+    );
+    const bat = spawnTestEnemy(
+        session,
+        "cave_bat",
+        posAfterKill.x + 1,
+        posAfterKill.y,
+    );
+    session.player.getComponent(HealthComponent).current = 1;
+
+    session.waitTurn();
+
+    assert.equal(session.isPlayerAlive(), false);
+    assert.equal(defeatedSummaries.length, 1);
+
+    const summary = defeatedSummaries[0];
+    assert.equal(summary.outcome, "defeated");
+    assert.equal(summary.causeOfDeath, "Slain by a Cave Bat");
+    assert.equal(summary.worldSeed, session.worldSeed);
+    assert.equal(summary.lastWorldTime, session.simulationClock.worldTime);
+    assert.equal(summary.turnsTaken, 3);
+    assert.equal(summary.enemiesDefeated, 1);
+    assert.equal(summary.doorsOpened, 1);
+    assert.ok(summary.damageDealt >= 1);
+    assert.ok(summary.damageTaken >= 1);
+    assert.ok(summary.tilesExplored >= 1);
+    assert.deepEqual(summary.characterConfig, { preset: "default" });
+    assert.ok(bat);
+});
+
+test("GameSession reports ongoing-effect cause of death and produces distinct seeds across runs", () => {
+    const first = createTestSession({
+        characterConfig: { ancestry: "human" },
+    });
+    const second = createTestSession({
+        characterConfig: { ancestry: "human" },
+    });
+    assert.notEqual(first.session.worldSeed, second.session.worldSeed);
+
+    const { session, defeatedSummaries } = first;
+    clearFloorEnemies(session);
+
+    session.processDefinitionRegistry.register({
+        id: "test_doom",
+        stackingMode: "independent",
+        updateInterval: 50,
+        update({ elapsedTime }) {
+            if (elapsedTime > 0) {
+                const health = session.player.getComponent(HealthComponent);
+                health.current = Math.max(0, health.current - 25);
+            }
+        },
+    });
+    session.activeContext.processSystem.addTileProcess(
+        { x: 1, y: 1, z: 0 },
+        { type: "test_doom", intensity: 1, duration: 200 },
+    );
+    session.activeContext.processSystem.update({
+        worldTime: session.simulationClock.worldTime,
+    });
+
+    session.waitTurn();
+
+    assert.equal(session.isPlayerAlive(), false);
+    assert.equal(defeatedSummaries.length, 1);
+    assert.equal(
+        defeatedSummaries[0].causeOfDeath,
+        "Succumbed to an ongoing affliction",
+    );
+    assert.equal(defeatedSummaries[0].damageTaken, 20);
 });
