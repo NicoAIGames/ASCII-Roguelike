@@ -21,6 +21,8 @@ export class MobileMenuPanel {
         onTeleportDownStairs,
         onToggleFullscreen,
         onOpenLevelUp,
+        onOpenInventory = null,
+        onOpenEquipment = null,
         onOpenActionLog,
         onOpenSettings,
         onSelectPlaceholder,
@@ -44,6 +46,8 @@ export class MobileMenuPanel {
         this.onTeleportDownStairs = onTeleportDownStairs;
         this.onToggleFullscreen = onToggleFullscreen;
         this.onOpenLevelUp = onOpenLevelUp;
+        this.onOpenInventory = onOpenInventory;
+        this.onOpenEquipment = onOpenEquipment;
         this.onOpenActionLog = onOpenActionLog;
         this.onOpenSettings = onOpenSettings;
         this.onSelectPlaceholder = onSelectPlaceholder;
@@ -148,7 +152,7 @@ export class MobileMenuPanel {
             ]),
         );
 
-        // 2. Active tools (Level Up, Fullscreen, Action Log, Settings).
+        // 2. Active tools (Inventory, Equipment, Level Up, Fullscreen, Action Log, Settings).
         const expState = this.getExperienceState();
         const totalUnspent =
             (expState.unspentAttributePoints ?? 0) +
@@ -156,6 +160,14 @@ export class MobileMenuPanel {
 
         this.contentElement.appendChild(
             this.createSection(this.t("ui.menu", "Menu"), [
+                {
+                    label: this.t("ui.inventory", "Inventory"),
+                    onClick: () => this.onOpenInventory?.(),
+                },
+                {
+                    label: this.t("ui.equipment", "Equipment"),
+                    onClick: () => this.onOpenEquipment?.(),
+                },
                 {
                     label: this.t("ui.levelUp", "Level Up"),
                     badge:
@@ -187,8 +199,6 @@ export class MobileMenuPanel {
 
         // 3. Future game screens (placeholders ready for upcoming systems).
         const futureScreens = [
-            { key: "ui.inventory", fallback: "Inventory" },
-            { key: "ui.equipment", fallback: "Equipment" },
             { key: "ui.character", fallback: "Character" },
             { key: "ui.skills", fallback: "Skills" },
             { key: "ui.spells", fallback: "Spells" },

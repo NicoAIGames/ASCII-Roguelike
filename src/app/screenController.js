@@ -6,6 +6,8 @@ import { MobileMenuPanel } from "../ui/mobileMenuPanel.js";
 import { RunSummaryPanel } from "../ui/runSummaryPanel.js";
 import { AttributeAllocationPanel } from "../ui/attributeAllocationPanel.js";
 import { LevelUpPanel } from "../ui/levelUpPanel.js";
+import { InventoryPanel } from "../ui/inventoryPanel.js";
+import { EquipmentPanel } from "../ui/equipmentPanel.js";
 import { FullscreenController } from "./fullscreenController.js";
 import { computeViewportProfile } from "./viewportProfile.js";
 
@@ -18,6 +20,8 @@ export const GAME_SCREENS = Object.freeze({
     ATTRIBUTE_CREATION: "attribute_creation",
     GAMEPLAY: "gameplay",
     LEVEL_UP: "level_up",
+    INVENTORY: "inventory",
+    EQUIPMENT: "equipment",
     ACTION_LOG: "action_log",
     SETTINGS: "settings",
     MOBILE_MENU: "mobile_menu",
@@ -127,6 +131,58 @@ export class ScreenController {
                       },
                   })
                 : null;
+
+        this.inventoryPanel =
+            elements.inventoryScreen && elements.inventoryList
+                ? new InventoryPanel({
+                      panel: elements.inventoryScreen,
+                      weightElement: elements.inventoryWeight,
+                      listElement: elements.inventoryList,
+                      detailElement: elements.inventoryDetail,
+                      translator,
+                      onEquip: (instanceId) => {
+                          if (!this.session?.equipPlayerItem(instanceId)) {
+                              return null;
+                          }
+                          this.onRender?.();
+                          return this.session.getRenderSnapshot();
+                      },
+                      onDrop: (instanceId) => {
+                          if (!this.session?.dropPlayerItem(instanceId)) {
+                              return null;
+                          }
+                          this.onRender?.();
+                          return this.session.getRenderSnapshot();
+                      },
+                  })
+                : null;
+
+        this.equipmentPanel =
+            elements.equipmentScreen &&
+            elements.equipmentBodyList &&
+            elements.equipmentRingList
+                ? new EquipmentPanel({
+                      panel: elements.equipmentScreen,
+                      summaryElement: elements.equipmentSummary,
+                      bodyListElement: elements.equipmentBodyList,
+                      ringListElement: elements.equipmentRingList,
+                      translator,
+                      onUnequip: (slotId) => {
+                          if (!this.session?.unequipPlayerSlot(slotId)) {
+                              return null;
+                          }
+                          this.onRender?.();
+                          return this.session.getRenderSnapshot();
+                      },
+                      onEquipToSlot: (instanceId, slotId) => {
+                          if (!this.session?.equipPlayerItem(instanceId, slotId)) {
+                              return null;
+                          }
+                          this.onRender?.();
+                          return this.session.getRenderSnapshot();
+                      },
+                  })
+                : null;
         this.refreshCreationBadges();
 
         this.mobileControls = null;
@@ -158,6 +214,7 @@ export class ScreenController {
                 closeDoorButton: this.elements.mobileCloseDoorButton,
                 descendButton: this.elements.mobileDescendButton,
                 ascendButton: this.elements.mobileAscendButton,
+                pickupButton: this.elements.mobilePickupButton,
                 translator: this.translator,
                 onDirection: (dx, dy) => {
                     const activeSession = this.session;
@@ -229,6 +286,19 @@ export class ScreenController {
                     this.session.changeFloor(direction);
                     this.onRender?.();
                 },
+                onPickup: () => {
+                    const activeSession = this.session;
+                    const activeWave = this.waveController;
+                    if (!activeSession || activeWave?.isBusy()) return;
+                    if (activeWave) {
+                        activeWave.runAction(() =>
+                            activeSession.preparePickupItem(),
+                        );
+                    } else {
+                        activeSession.pickupItemsAtPlayer();
+                        this.onRender?.();
+                    }
+                },
             });
         }
 
@@ -282,6 +352,12 @@ export class ScreenController {
                 onOpenLevelUp: () => {
                     this.openLevelUpScreen(GAME_SCREENS.MOBILE_MENU);
                 },
+                onOpenInventory: () => {
+                    this.openInventoryScreen(GAME_SCREENS.MOBILE_MENU);
+                },
+                onOpenEquipment: () => {
+                    this.openEquipmentScreen(GAME_SCREENS.MOBILE_MENU);
+                },
                 onOpenActionLog: () => {
                     this.returnScreen = GAME_SCREENS.MOBILE_MENU;
                     this.setScreen(GAME_SCREENS.ACTION_LOG);
@@ -310,6 +386,10 @@ export class ScreenController {
     bindEvents() {
         const {
             settingsButton,
+            inventoryButton,
+            closeInventoryButton,
+            equipmentButton,
+            closeEquipmentButton,
             levelUpButton,
             closeLevelUpButton,
             mobileLevelUpButton,
@@ -374,6 +454,26 @@ export class ScreenController {
             this.logMessage(this.translator.t("log.settingsNotImplemented"), {
                 category: "system",
             });
+        });
+
+        inventoryButton?.addEventListener("click", () => {
+            if (this.currentScreen === GAME_SCREENS.GAMEPLAY) {
+                this.openInventoryScreen(GAME_SCREENS.GAMEPLAY);
+            }
+        });
+
+        closeInventoryButton?.addEventListener("click", () => {
+            this.setScreen(this.returnScreen ?? GAME_SCREENS.GAMEPLAY);
+        });
+
+        equipmentButton?.addEventListener("click", () => {
+            if (this.currentScreen === GAME_SCREENS.GAMEPLAY) {
+                this.openEquipmentScreen(GAME_SCREENS.GAMEPLAY);
+            }
+        });
+
+        closeEquipmentButton?.addEventListener("click", () => {
+            this.setScreen(this.returnScreen ?? GAME_SCREENS.GAMEPLAY);
         });
 
         levelUpButton?.addEventListener("click", () => {
@@ -564,6 +664,18 @@ export class ScreenController {
             this.levelUpPanel?.close();
         }
 
+        if (screen === GAME_SCREENS.INVENTORY && this.session) {
+            this.inventoryPanel?.open(this.session.getRenderSnapshot());
+        } else {
+            this.inventoryPanel?.close();
+        }
+
+        if (screen === GAME_SCREENS.EQUIPMENT && this.session) {
+            this.equipmentPanel?.open(this.session.getRenderSnapshot());
+        } else {
+            this.equipmentPanel?.close();
+        }
+
         if (screen === GAME_SCREENS.ACTION_LOG) {
             this.actionLogPanel.open();
         } else {
@@ -635,7 +747,9 @@ export class ScreenController {
         if (
             this.currentScreen === GAME_SCREENS.ACTION_LOG ||
             this.currentScreen === GAME_SCREENS.MOBILE_MENU ||
-            this.currentScreen === GAME_SCREENS.LEVEL_UP
+            this.currentScreen === GAME_SCREENS.LEVEL_UP ||
+            this.currentScreen === GAME_SCREENS.INVENTORY ||
+            this.currentScreen === GAME_SCREENS.EQUIPMENT
         ) {
             this.setScreen(this.returnScreen ?? GAME_SCREENS.GAMEPLAY);
         }
@@ -646,6 +760,20 @@ export class ScreenController {
         if (!this.session) return;
         this.returnScreen = returnScreen;
         this.setScreen(GAME_SCREENS.LEVEL_UP);
+    }
+
+    /** Opens the player's Inventory overlay. */
+    openInventoryScreen(returnScreen = GAME_SCREENS.GAMEPLAY) {
+        if (!this.session) return;
+        this.returnScreen = returnScreen;
+        this.setScreen(GAME_SCREENS.INVENTORY);
+    }
+
+    /** Opens the player's Equipment overlay (body slots + 10 finger rings). */
+    openEquipmentScreen(returnScreen = GAME_SCREENS.GAMEPLAY) {
+        if (!this.session) return;
+        this.returnScreen = returnScreen;
+        this.setScreen(GAME_SCREENS.EQUIPMENT);
     }
 
     /** Restores the main gameplay screen. */

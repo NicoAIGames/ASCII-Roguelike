@@ -94,6 +94,14 @@
                     ></canvas>
 
                     <div id="right-side-controls" class="ui-overlay">
+                        <button id="inventory-button" class="ui-interactive">
+                            <span data-i18n="ui.inventory">Inventory</span> <span>I</span>
+                        </button>
+
+                        <button id="equipment-button" class="ui-interactive">
+                            <span data-i18n="ui.equipment">Equipment</span> <span>E</span>
+                        </button>
+
                         <button id="level-up-button" class="ui-interactive">
                             <span data-i18n="ui.levelUp">Level Up</span> <span>U</span>
                         </button>
@@ -150,6 +158,15 @@
                                 hidden
                             >
                                 Up &lt;
+                            </button>
+                            <button
+                                id="mobile-pickup-btn"
+                                class="mobile-action-btn"
+                                type="button"
+                                data-i18n="ui.pickupBtn"
+                                hidden
+                            >
+                                Pick Up
                             </button>
                         </div>
 
@@ -485,6 +502,101 @@
                                 <div
                                     id="attribute-preview-grid"
                                     class="attribute-preview-grid"
+                                ></div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- Inventory screen overlay. -->
+                    <section
+                        id="inventory-screen"
+                        class="ui-overlay ui-interactive full-screen-menu"
+                        aria-label="Inventory"
+                        aria-hidden="true"
+                        hidden
+                    >
+                        <div class="menu-card menu-card-wide">
+                            <header class="menu-card-header">
+                                <h2 data-i18n="ui.inventoryTitle">Inventory</h2>
+                                <button
+                                    id="close-inventory"
+                                    class="menu-secondary-btn"
+                                    type="button"
+                                    data-i18n="ui.back"
+                                >
+                                    Back
+                                </button>
+                            </header>
+
+                            <div class="menu-card-body">
+                                <div
+                                    id="inventory-weight"
+                                    class="attribute-points-remaining"
+                                >
+                                    Weight: 0 / 50
+                                </div>
+
+                                <div
+                                    id="inventory-detail"
+                                    class="inventory-detail-card"
+                                    hidden
+                                ></div>
+
+                                <div
+                                    id="inventory-list"
+                                    class="attribute-list"
+                                ></div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- Equipment screen overlay (ADOM/Qud body slots + 10 finger rings). -->
+                    <section
+                        id="equipment-screen"
+                        class="ui-overlay ui-interactive full-screen-menu"
+                        aria-label="Equipment"
+                        aria-hidden="true"
+                        hidden
+                    >
+                        <div class="menu-card menu-card-wide">
+                            <header class="menu-card-header">
+                                <h2 data-i18n="ui.equipmentTitle">Equipment</h2>
+                                <button
+                                    id="close-equipment"
+                                    class="menu-secondary-btn"
+                                    type="button"
+                                    data-i18n="ui.back"
+                                >
+                                    Back
+                                </button>
+                            </header>
+
+                            <div class="menu-card-body">
+                                <div
+                                    id="equipment-summary"
+                                    class="menu-subtitle-note"
+                                ></div>
+
+                                <h3
+                                    class="mobile-menu-section-title"
+                                    data-i18n="ui.bodySlotsTitle"
+                                >
+                                    Body, Weapons &amp; Gear
+                                </h3>
+                                <div
+                                    id="equipment-body-list"
+                                    class="attribute-list"
+                                ></div>
+
+                                <h3
+                                    class="mobile-menu-section-title"
+                                    data-i18n="ui.ringSlotsTitle"
+                                >
+                                    Finger Rings (10)
+                                </h3>
+                                <div
+                                    id="equipment-ring-list"
+                                    class="attribute-list"
                                 ></div>
                             </div>
                         </div>

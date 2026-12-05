@@ -10,9 +10,18 @@ import { ActionPointComponent } from "../components/actionPointComponent.js";
 import { AttributeComponent } from "../components/attributeComponent.js";
 import { ExperienceComponent } from "../components/experienceComponent.js";
 import { StatModifierComponent } from "../components/statModifierComponent.js";
+import { InventoryComponent } from "../components/inventoryComponent.js";
+import { EquipmentComponent } from "../components/equipmentComponent.js";
 import { PlayerActionSystem } from "../systems/playerActionSystem.js";
 import { EnemyFactory } from "../systems/enemyFactory.js";
 import { StatResolver } from "../systems/statResolver.js";
+import { EquipmentSystem } from "../systems/equipmentSystem.js";
+import { LootSystem, extractEntityHeldItems } from "../systems/lootSystem.js";
+import { EQUIPMENT_SLOT_MAP } from "../items/equipmentSlots.js";
+import {
+    createItemInstance,
+    STARTER_PLAYER_LOADOUT,
+} from "../items/itemDefinitions.js";
 import {
     DEFAULT_PLAYER_BASE_ATTRIBUTES,
     PLACEHOLDER_SKILLS,
@@ -89,6 +98,8 @@ export class GameSession {
         this.simulationClock = new SimulationClock(0);
         this.turnScheduler = new TurnScheduler();
         this.statResolver = new StatResolver();
+        this.equipmentSystem = new EquipmentSystem(this.statResolver);
+        this.lootSystem = new LootSystem(this.equipmentSystem);
         this.timingResolver = new ActionTimingResolver(
             this.statResolver,
             BASE_TURN_TICKS,
@@ -112,8 +123,20 @@ export class GameSession {
 
         this.dungeonLevelManager = new DungeonLevelManager({
             worldSeed: this.worldSeed,
-            createLevel: ({ depth, seeds }) =>
-                createDungeonLevel({
+            createLevel: ({ depth, seeds }) => {
+                const rawCounts = {
+                    cave_rat: 7,
+                    cave_bat: 4,
+                    goblin_scavenger: 4,
+                    orc_raider: depth >= 2 ? 2 : 1,
+                };
+                const enemyCounts = Object.fromEntries(
+                    Object.entries(rawCounts).filter(([id]) =>
+                        this.enemyArchetypeRegistry.has(id),
+                    ),
+                );
+
+                return createDungeonLevel({
                     depth,
                     seeds,
                     entityManager: this.entityManager,
@@ -123,11 +146,9 @@ export class GameSession {
                         height: 40,
                         maxRooms: 12,
                     },
-                    enemyCounts: {
-                        cave_rat: 8,
-                        cave_bat: 5,
-                    },
-                }),
+                    enemyCounts,
+                });
+            },
         });
 
         const firstLevel = this.dungeonLevelManager.activateLevel(1);
@@ -148,6 +169,8 @@ export class GameSession {
         this.player.addComponent(new AttributeComponent(initialAttributes));
         this.player.addComponent(new ExperienceComponent());
         this.player.addComponent(new StatModifierComponent());
+        this.player.addComponent(new InventoryComponent());
+        this.player.addComponent(new EquipmentComponent());
         this.player.addComponent(new SpeedComponent(1));
         this.player.addComponent(new ActionPointComponent(100));
         this.player.addComponent(
@@ -156,6 +179,9 @@ export class GameSession {
                 ...(this.characterConfig.combatStats ?? {}),
             }),
         );
+
+        this.applyStarterLoadout();
+
         const derivedPlayerStats =
             this.statResolver.getDerivedCombatStats(this.player);
         this.player.addComponent(
@@ -171,6 +197,7 @@ export class GameSession {
 
         this.activeLevel = firstLevel;
         this.activeContext = firstLevel.context;
+        this.populateFloorHumanoidGear(firstLevel);
 
         this.turnScheduler.scheduleActor(this.player.id, 0);
         this.scheduleFloorEnemies(firstLevel, 0);
@@ -201,6 +228,129 @@ export class GameSession {
             worldTime: this.simulationClock.worldTime,
             category: "system",
         });
+    }
+
+    /** Equips starter weapon + 2 rings and puts trade-off test armor into backpack. */
+    applyStarterLoadout() {
+        if (this.characterConfig.includeStarterGear === false) return;
+
+        const inventory = this.player.getComponent(InventoryComponent);
+        const equipment = this.player.getComponent(EquipmentComponent);
+        if (!inventory || !equipment) return;
+
+        for (const entry of STARTER_PLAYER_LOADOUT.equipped) {
+            const item = createItemInstance(entry.itemId);
+            equipment.equip(entry.slotId, item);
+        }
+
+        for (const itemId of STARTER_PLAYER_LOADOUT.backpack) {
+            inventory.addItem(createItemInstance(itemId));
+        }
+
+        this.equipmentSystem.syncEntityStats(this.player);
+    }
+
+    /** Equips all humanoid enemies on `level` using shared Inventory + Equipment + Luck. */
+    populateFloorHumanoidGear(level) {
+        if (!level || level.humanoidsGeared) return;
+        level.humanoidsGeared = true;
+
+        const playerLuck =
+            this.statResolver.getEffectiveAttributes(this.player).luck ?? 0;
+
+        for (const enemy of level.spatialIndex.getEntitiesWith(
+            PositionComponent,
+            EnemyComponent,
+        )) {
+            const enemyComp = enemy.getComponent(EnemyComponent);
+            if (!enemyComp?.isHumanoid) continue;
+
+            const def = this.enemyArchetypeRegistry.get(
+                enemyComp.getArchetypeId(),
+            );
+            this.lootSystem.populateHumanoidGear(enemy, {
+                lootProfile: def?.lootProfile ?? "weak",
+                depth: level.depth,
+                playerLuck,
+                random: this.combatRandom,
+            });
+        }
+    }
+
+    /** Builds a tile coordinate key for `groundItems` maps. */
+    getGroundTileKey(x, y, z = 0) {
+        return `${x},${y},${z}`;
+    }
+
+    /** Ensures `level.groundItems` exists and appends `item` at `(x, y, z)`. */
+    addGroundItem(level, x, y, z, item) {
+        if (!level.groundItems) {
+            level.groundItems = new Map();
+        }
+        const key = this.getGroundTileKey(x, y, z ?? 0);
+        if (!level.groundItems.has(key)) {
+            level.groundItems.set(key, []);
+        }
+        level.groundItems.get(key).push(item);
+    }
+
+    /** Returns ground items resting on `(x, y, z)` on `level`. */
+    getGroundItemsAt(x, y, z = 0, level = this.activeLevel) {
+        if (!level?.groundItems) return [];
+        const list = level.groundItems.get(this.getGroundTileKey(x, y, z));
+        return list ? [...list] : [];
+    }
+
+    /** Returns one top render marker per ground tile holding items on `level`. */
+    getAllGroundItemMarkers(level = this.activeLevel) {
+        if (!level?.groundItems) return [];
+        const markers = [];
+        for (const [key, stack] of level.groundItems.entries()) {
+            if (!stack || stack.length === 0) continue;
+            const [x, y, z] = key.split(",").map(Number);
+            const topItem = stack[stack.length - 1];
+            markers.push({
+                x,
+                y,
+                z,
+                glyph: topItem.glyph,
+                color: topItem.color,
+            });
+        }
+        return markers;
+    }
+
+    /** Rolls item survival via Luck and drops surviving enemy gear at `position`. */
+    handleEnemyLootDrops(heldItems, position, enemyName) {
+        if (!heldItems || heldItems.length === 0 || !position) return;
+
+        const playerLuck =
+            this.statResolver.getEffectiveAttributes(this.player).luck ?? 0;
+        const { dropped } = this.lootSystem.rollEnemyDrops(heldItems, {
+            playerLuck,
+            random: this.combatRandom,
+        });
+
+        if (dropped.length === 0) return;
+
+        for (const item of dropped) {
+            this.addGroundItem(
+                this.activeLevel,
+                position.x,
+                position.y,
+                position.z ?? 0,
+                item,
+            );
+        }
+
+        this.log(
+            "log.enemyDrops",
+            {
+                enemy: enemyName,
+                items: dropped.map((item) => item.name).join(", "),
+            },
+            { category: "loot" },
+        );
     }
 
     /** Creates the floor-scoped gameplay systems for `level`. */
@@ -283,6 +433,45 @@ export class GameSession {
             actionCost: 100,
             executionDelay: 0,
         }));
+
+        this.playerActionSystem.registerAction("pickup", ({ entity }) => {
+            const pos = entity.getComponent(PositionComponent);
+            const key = this.getGroundTileKey(pos.x, pos.y, pos.z);
+            const stack = this.activeLevel.groundItems?.get(key);
+
+            if (!stack || stack.length === 0) {
+                return {
+                    success: false,
+                    reason: "nothing_to_pickup",
+                    actionCost: 0,
+                    executionDelay: 0,
+                };
+            }
+
+            const item = stack[stack.length - 1];
+            if (!this.equipmentSystem.canCarryAdditionalWeight(entity, item.weight ?? 0)) {
+                return {
+                    success: false,
+                    reason: "too_heavy",
+                    item,
+                    actionCost: 0,
+                    executionDelay: 0,
+                };
+            }
+
+            stack.pop();
+            if (stack.length === 0) {
+                this.activeLevel.groundItems.delete(key);
+            }
+
+            entity.getComponent(InventoryComponent).addItem(item);
+            return {
+                success: true,
+                item,
+                actionCost: 50,
+                executionDelay: 0,
+            };
+        });
 
         this.playerActionSystem.registerAction(
             "move",
@@ -492,9 +681,20 @@ export class GameSession {
             if (!health || health.isAlive) continue;
 
             const xpReward = enemy.getComponent(EnemyComponent)?.xpReward ?? 0;
+            const enemyPos = enemy.getComponent(PositionComponent);
+            const enemyPosSnapshot = enemyPos
+                ? { x: enemyPos.x, y: enemyPos.y, z: enemyPos.z }
+                : null;
+            const heldItems = extractEntityHeldItems(enemy);
+            const enemyName =
+                this.enemyArchetypeRegistry.get(
+                    enemy.getComponent(EnemyComponent)?.getArchetypeId(),
+                )?.name ?? enemy.name;
+
             this.activeContext.spatialIndex.removeEntity(enemy.id);
             this.entityManager.destroyEntity(enemy.id);
             this.turnScheduler.removeActor(enemy.id);
+            this.handleEnemyLootDrops(heldItems, enemyPosSnapshot, enemyName);
             this.awardXp(xpReward);
         }
     }
@@ -758,6 +958,11 @@ export class GameSession {
                         { target: result.targetName },
                         { category: "combat" },
                     );
+                    this.handleEnemyLootDrops(
+                        result.targetDrops,
+                        result.targetPosition,
+                        result.targetName,
+                    );
                     this.awardXp(result.targetXpReward ?? 0);
                 } else {
                     this.log(
@@ -788,7 +993,114 @@ export class GameSession {
 
         if (actionId === "wait") {
             this.log("log.wait", {}, { category: "movement" });
+            return;
         }
+
+        if (actionId === "pickup" && result.item) {
+            this.log(
+                "log.pickedUp",
+                { item: result.item.name },
+                { category: "loot" },
+            );
+        }
+    }
+
+    /** Attempts to pick up the top item under the player without advancing clock. */
+    preparePickupItem() {
+        if (!this.isWaitingForPlayerInput()) {
+            return { accepted: false };
+        }
+
+        const result = this.playerActionSystem.execute(this.player.id, "pickup");
+        if (!result.success) {
+            if (result.reason === "too_heavy" && result.item) {
+                this.log(
+                    "log.tooHeavy",
+                    { item: result.item.name },
+                    { category: "loot" },
+                );
+            } else {
+                this.log("log.nothingToPickup", {}, { category: "loot" });
+            }
+            return { accepted: false };
+        }
+
+        this.logPlayerActionOutcome("pickup", result);
+        return this.schedulePlayerRecovery(result);
+    }
+
+    /** Picks up an item at the player's position and resolves intervening world ticks. */
+    pickupItemsAtPlayer() {
+        return this.completePreparedAction(this.preparePickupItem());
+    }
+
+    /** Equips an item from the player's backpack into `slotId` (or auto-matched slot). */
+    equipPlayerItem(instanceId, slotId = null) {
+        if (!this.isPlayerAlive()) return false;
+
+        const outcome = this.equipmentSystem.equipFromInventory(
+            this.player,
+            instanceId,
+            slotId,
+        );
+        if (!outcome.success) {
+            if (outcome.reason === "strength_too_low") {
+                this.log(
+                    "log.requiresStrength",
+                    {
+                        req: outcome.requiredStrength,
+                        item: outcome.item.name,
+                    },
+                    { category: "loot" },
+                );
+            }
+            return false;
+        }
+
+        const slotLabel =
+            EQUIPMENT_SLOT_MAP[outcome.slotId]?.label ?? outcome.slotId;
+        this.log(
+            "log.equippedItem",
+            { item: outcome.item.name, slot: slotLabel },
+            { category: "loot" },
+        );
+        return true;
+    }
+
+    /** Unequips an item from `slotId` back into the player's backpack. */
+    unequipPlayerSlot(slotId) {
+        if (!this.isPlayerAlive()) return false;
+
+        const outcome = this.equipmentSystem.unequipToInventory(
+            this.player,
+            slotId,
+        );
+        if (!outcome.success) return false;
+
+        this.log(
+            "log.unequippedItem",
+            { item: outcome.item.name },
+            { category: "loot" },
+        );
+        return true;
+    }
+
+    /** Drops a carried backpack item onto the player's current dungeon tile. */
+    dropPlayerItem(instanceId) {
+        if (!this.isPlayerAlive()) return false;
+
+        const inventory = this.player.getComponent(InventoryComponent);
+        const removed = inventory?.removeItem(instanceId);
+        if (!removed) return false;
+
+        const pos = this.player.getComponent(PositionComponent);
+        this.addGroundItem(this.activeLevel, pos.x, pos.y, pos.z, removed);
+        this.log(
+            "log.droppedItem",
+            { item: removed.name },
+            { category: "loot" },
+        );
+        return true;
     }
 
     /**
@@ -995,6 +1307,13 @@ export class GameSession {
             playerPosition.y === upStairs.y &&
             playerPosition.z === (upStairs.z ?? 0);
 
+        const canPickup =
+            this.getGroundItemsAt(
+                playerPosition.x,
+                playerPosition.y,
+                playerPosition.z,
+            ).length > 0;
+
         return {
             canOpenDoor: openDoorDirections.length > 0,
             canCloseDoor: closeDoorDirections.length > 0,
@@ -1002,6 +1321,7 @@ export class GameSession {
             closeDoorDirections,
             canDescend,
             canAscend,
+            canPickup,
         };
     }
 
@@ -1175,6 +1495,7 @@ export class GameSession {
         }
 
         this.activeLevel.lastWorldTime = currentWorldTime;
+        this.populateFloorHumanoidGear(this.activeLevel);
         this.scheduleFloorEnemies(this.activeLevel, currentWorldTime);
 
         // Move adjacent followers to open tiles near the arrival stairs without attacking.
@@ -1389,6 +1710,16 @@ export class GameSession {
             ?.getSummary();
         const attributes = this.statResolver.getEffectiveAttributes(this.player);
         const visibleTiles = this.updatePlayerVisibility();
+        const groundItems = this.getAllGroundItemMarkers();
+        const inventory =
+            this.player.getComponent(InventoryComponent)?.getItems() ?? [];
+        const equipment =
+            this.player.getComponent(EquipmentComponent)?.getSlots() ?? [];
+        const combatStats = this.statResolver.getDerivedCombatStats(this.player);
+        const carriedWeight =
+            Math.round(
+                this.equipmentSystem.getTotalCarriedWeight(this.player) * 10,
+            ) / 10;
 
         const enemies = this.activeContext.spatialIndex
             .getEntitiesWith(PositionComponent, EnemyComponent)
@@ -1412,12 +1743,18 @@ export class GameSession {
             world: this.activeLevel.world,
             playerPosition,
             enemies,
+            groundItems,
             visibleTiles,
             exploredTiles: this.activeLevel.exploredTiles,
             revealAll: this.devState.revealAll,
             health,
             experience,
             attributes,
+            combatStats,
+            inventory,
+            equipment,
+            carriedWeight,
+            carryCapacity: combatStats.carryCapacity,
             dungeonInfo: this.dungeonInfo,
             worldTime: this.simulationClock.worldTime,
         };

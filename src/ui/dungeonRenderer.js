@@ -144,6 +144,7 @@ export class DungeonRenderer {
         {
             visibleTiles = new Set(),
             exploredTiles = new Set(),
+            groundItems = [],
             revealAll = false,
         } = {},
     ) {
@@ -216,6 +217,30 @@ export class DungeonRenderer {
                     (y - this.cameraY + 0.5) * this.tileSize,
                 );
             }
+        }
+
+        // Draw visible or remembered ground items underneath actors.
+        for (const itemEntry of groundItems) {
+            const key = tileKey(itemEntry.x, itemEntry.y, itemEntry.z ?? 0);
+            const visible = revealAll || visibleTiles.has(key);
+            const explored = exploredTiles.has(key);
+            if (!visible && !explored) continue;
+
+            if (
+                itemEntry.x < startX ||
+                itemEntry.x >= endX ||
+                itemEntry.y < startY ||
+                itemEntry.y >= endY
+            ) {
+                continue;
+            }
+
+            ctx.fillStyle = visible ? (itemEntry.color ?? "#ffd166") : "#666666";
+            ctx.fillText(
+                itemEntry.glyph ?? "?",
+                (itemEntry.x - this.cameraX + 0.5) * this.tileSize,
+                (itemEntry.y - this.cameraY + 0.5) * this.tileSize,
+            );
         }
 
         // Draw currently visible enemies.

@@ -128,10 +128,15 @@ function validateDefinition(definition) {
         "percentArmor",
         "xpReward",
         "isHumanoid",
+        "lootProfile",
     ]) {
         if (definition[key] !== undefined) {
             validated[key] = definition[key];
         }
+    }
+
+    if (definition.baseAttributes !== undefined) {
+        validated.baseAttributes = { ...definition.baseAttributes };
     }
 
     if (color !== undefined) {

@@ -33,6 +33,7 @@ export const DEFAULT_KEYBINDINGS = Object.freeze({
         close_door: Object.freeze(["c"]),
         descend_stairs: Object.freeze([">"]),
         ascend_stairs: Object.freeze(["<"]),
+        pickup_item: Object.freeze(["p", "P"]),
         wait: Object.freeze(["Numpad5"]),
     }),
     directions: Object.freeze({
@@ -54,6 +55,8 @@ export const DEFAULT_KEYBINDINGS = Object.freeze({
         open_settings: Object.freeze(["F1"]),
         open_action_log: Object.freeze(["L"]),
         open_level_up: Object.freeze(["u", "U"]),
+        open_inventory: Object.freeze(["i", "I"]),
+        open_equipment: Object.freeze(["e", "E"]),
         close_menu: Object.freeze(["Escape"]),
         cancel: Object.freeze(["Escape"]),
     }),

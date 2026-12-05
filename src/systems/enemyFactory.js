@@ -6,6 +6,10 @@ import { ActionPointComponent } from "../components/actionPointComponent.js";
 import { CombatStatsComponent } from "../components/combatStatsComponent.js";
 import { EnemyComponent } from "../components/enemyComponent.js";
 import { MovementComponent } from "../components/movementComponent.js";
+import { AttributeComponent } from "../components/attributeComponent.js";
+import { StatModifierComponent } from "../components/statModifierComponent.js";
+import { InventoryComponent } from "../components/inventoryComponent.js";
+import { EquipmentComponent } from "../components/equipmentComponent.js";
 
 /**
  * Instantiates enemy entities from registered archetypes, attaching all
@@ -81,6 +85,15 @@ export class EnemyFactory {
                 isHumanoid: Boolean(definition.isHumanoid),
             }),
         ];
+
+        if (definition.isHumanoid) {
+            components.push(
+                new AttributeComponent(definition.baseAttributes ?? {}),
+                new StatModifierComponent(),
+                new InventoryComponent(),
+                new EquipmentComponent(),
+            );
+        }
 
         const entity = this.entityManager.createEntity(definition.name);
 

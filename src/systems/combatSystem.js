@@ -4,6 +4,7 @@ import { CombatStatsComponent } from "../components/combatStatsComponent.js";
 import { IdentityComponent } from "../components/identityComponent.js";
 import { EnemyComponent } from "../components/enemyComponent.js";
 import { StatResolver } from "./statResolver.js";
+import { extractEntityHeldItems } from "./lootSystem.js";
 import {
     computeHitChance,
     resolveMitigatedDamage,
@@ -203,8 +204,15 @@ export class CombatSystem {
         // on defeat, whereas non-enemy targets (e.g., player) remain for game-over handling.
         const targetDestroyed =
             targetDefeated && target.hasComponent(EnemyComponent);
+        let targetDrops = [];
+        const targetPosSnapshot = {
+            x: targetPosition.x,
+            y: targetPosition.y,
+            z: targetPosition.z,
+        };
 
         if (targetDestroyed) {
+            targetDrops = extractEntityHeldItems(target);
             this.spatialIndex.removeEntity(targetId);
             this.entityManager.destroyEntity(targetId);
         }
@@ -216,6 +224,8 @@ export class CombatSystem {
             targetId,
             targetName,
             targetXpReward,
+            targetDrops,
+            targetPosition: targetPosSnapshot,
             hitChance,
             rolls: damageRoll.rolls,
             damageBonus:

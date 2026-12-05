@@ -23,12 +23,14 @@ export class MobileControls {
         closeDoorButton,
         descendButton,
         ascendButton,
+        pickupButton = null,
         translator = null,
         onDirection,
         onWait,
         onToggleDoorAction,
         onCancelDoor,
         onChangeFloor,
+        onPickup = null,
     }) {
         if (!container || !dpadElement || !contextActionsElement) {
             throw new TypeError(
@@ -43,6 +45,7 @@ export class MobileControls {
         this.closeDoorButton = closeDoorButton;
         this.descendButton = descendButton;
         this.ascendButton = ascendButton;
+        this.pickupButton = pickupButton;
         this.translator = translator;
 
         this.onDirection = onDirection;
@@ -50,6 +53,7 @@ export class MobileControls {
         this.onToggleDoorAction = onToggleDoorAction;
         this.onCancelDoor = onCancelDoor;
         this.onChangeFloor = onChangeFloor;
+        this.onPickup = onPickup;
 
         this.pendingDoorAction = null;
         this.directionButtons = [];
@@ -119,6 +123,10 @@ export class MobileControls {
         this.ascendButton?.addEventListener("click", () => {
             this.onChangeFloor?.("up");
         });
+
+        this.pickupButton?.addEventListener("click", () => {
+            this.onPickup?.();
+        });
     }
 
     setVisible(visible) {
@@ -135,6 +143,7 @@ export class MobileControls {
         closeDoorDirections = [],
         canDescend = false,
         canAscend = false,
+        canPickup = false,
         pendingDoorAction = null,
     } = {}) {
         this.pendingDoorAction = pendingDoorAction;
@@ -166,11 +175,16 @@ export class MobileControls {
             this.ascendButton.hidden = !canAscend;
         }
 
+        if (this.pickupButton) {
+            this.pickupButton.hidden = !canPickup;
+        }
+
         this.contextActionsElement.hidden = !(
             showOpen ||
             showClose ||
             canDescend ||
-            canAscend
+            canAscend ||
+            canPickup
         );
 
         if (this.centerButton) {

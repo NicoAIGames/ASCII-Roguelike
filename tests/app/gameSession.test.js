@@ -528,3 +528,67 @@ test("GameSession awards XP on kills, grants level-up attribute & every-5-level 
             .experience.purchasedSkills.includes("iron_skin"),
     );
 });
+
+test("GameSession equips starter weapon + 2 rings only, drops humanoid gear, and picks up with half-turn cost", () => {
+    const { session, logs } = createTestSession({
+        combatRandom: () => 0,
+    });
+    clearFloorEnemies(session);
+
+    const startSnap = session.getRenderSnapshot();
+    const equippedRings = startSnap.equipment.filter(
+        (slot) => slot.slotType === "ring" && slot.item,
+    );
+    assert.equal(equippedRings.length, 2);
+    assert.ok(
+        startSnap.equipment.find((s) => s.id === "mainHand")?.item?.itemId ===
+            "rusty_shortsword",
+    );
+    // Player carries no extra rings in inventory initially.
+    assert.equal(
+        startSnap.inventory.some((item) => item.slotType === "ring"),
+        false,
+    );
+
+    // Register a humanoid Goblin archetype and spawn it adjacent to the player.
+    session.enemyArchetypeRegistry.register({
+        id: "goblin_scavenger",
+        name: "Goblin Scavenger",
+        glyph: "g",
+        color: "#7ec850",
+        maxHealth: 1,
+        speed: 1,
+        xpReward: 18,
+        isHumanoid: true,
+        lootProfile: "weak",
+        damageDice: { count: 1, sides: 3, bonus: 0 },
+    });
+
+    const pos = session.player.getComponent(PositionComponent);
+    const lootX = pos.x + 1;
+    const lootY = pos.y;
+    session.activeLevel.world.setTerrain(lootX, lootY, DUNGEON_TERRAIN.FLOOR);
+    const goblin = spawnTestEnemy(session, "goblin_scavenger", lootX, lootY);
+    session.lootSystem.populateHumanoidGear(goblin, {
+        lootProfile: "weak",
+        depth: 1,
+        playerLuck: 10,
+        random: () => 0,
+    });
+
+    // Kill the Goblin; surviving gear drops onto (lootX, lootY).
+    assert.equal(session.movePlayer(1, 0), true);
+    const droppedHere = session.getGroundItemsAt(lootX, lootY, pos.z);
+    assert.ok(droppedHere.length >= 1);
+
+    // Step onto the loot tile; contextual pickup activates and picking up costs 50 ticks.
+    if (pos.x !== lootX) {
+        session.movePlayer(1, 0);
+    }
+    assert.equal(session.getAvailableContextActions().canPickup, true);
+
+    const timeBeforePickup = session.simulationClock.worldTime;
+    assert.equal(session.pickupItemsAtPlayer(), true);
+    assert.equal(session.simulationClock.worldTime, timeBeforePickup + 50);
+    assert.ok(logs.some((m) => m.startsWith("Picked up ")));
+});

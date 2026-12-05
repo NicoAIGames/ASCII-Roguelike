@@ -81,6 +81,7 @@ export function createDungeonLevel({
         rooms,
         stairs,
         enemies,
+        groundItems: new Map(),
         exploredTiles: new Set(),
     };
 }

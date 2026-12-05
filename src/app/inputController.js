@@ -102,6 +102,18 @@ export function attachGameInput({
             return;
         }
 
+        if (uiAction === "open_inventory") {
+            event.preventDefault();
+            screenController.openInventoryScreen();
+            return;
+        }
+
+        if (uiAction === "open_equipment") {
+            event.preventDefault();
+            screenController.openEquipmentScreen();
+            return;
+        }
+
         // When awaiting a door direction, capture directional or cancel keys before normal movement.
         if (screenController.pendingDoorAction) {
             if (uiAction === "cancel") {
@@ -171,6 +183,19 @@ export function attachGameInput({
             event.preventDefault();
             activeSession.changeFloor("up");
             onRender();
+            return;
+        }
+
+        if (action === "pickup_item") {
+            event.preventDefault();
+            if (activeWaveController) {
+                activeWaveController.runAction(() =>
+                    activeSession.preparePickupItem(),
+                );
+            } else {
+                activeSession.pickupItemsAtPlayer();
+                onRender();
+            }
             return;
         }
 
